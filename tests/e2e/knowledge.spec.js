@@ -61,7 +61,7 @@ test('indexed concepts without findings offer originals without promising a pend
 });
 
 for(const width of [1440,830,390,320]) test(`atlas opens with visible graph and connected scientific records at ${width}px`,async({page},info)=>{
- await page.setViewportSize({width,height:1000});await page.goto('/uro-daily-pick/insights');
+ await page.setViewportSize({width,height:1000});await page.goto('/uro-daily-pick/insights?view=knowledge');
  await expect(page.getByRole('heading',{name:'Research atlas',exact:true})).toBeVisible();
  await expect(page.getByRole('group',{name:'Concept map from full texts'})).toBeVisible();
  await expect(page.getByRole('link',{name:'My activity',exact:true})).toBeVisible();
@@ -100,11 +100,11 @@ test('atlas filters survive reload, empty results and failures remain actionable
  await page.getByLabel('Search concepts, papers or identifiers').fill('no-such-concept');await page.getByRole('button',{name:'Search',exact:true}).click();
  await expect(page.getByText('No indexed papers match these filters.',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Clear filters',exact:true}).first().click();await expect(page.getByRole('group',{name:'Concept map from full texts'})).toBeVisible();
- await page.goto('/uro-daily-pick/insights?scenario=knowledge-error');await expect(page.getByRole('alert')).toContainText('Unable to load research');
+ await page.goto('/uro-daily-pick/insights?view=knowledge&scenario=knowledge-error');await expect(page.getByRole('alert')).toContainText('Unable to load research');
 });
 
 test('dense atlas keeps labels separate on desktop and exposes all concepts on mobile',async({page},info)=>{
- await page.setViewportSize({width:1440,height:1000});await page.goto('/uro-daily-pick/insights?scenario=atlas-dense');
+ await page.setViewportSize({width:1440,height:1000});await page.goto('/uro-daily-pick/insights?view=knowledge&scenario=atlas-dense');
  await expect(page.locator('.atlas-node')).toHaveCount(24);
  await page.locator('.atlas-graph').scrollIntoViewIfNeeded();
  const bounds=await page.locator('.atlas-node text').evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom};}));
@@ -117,7 +117,7 @@ test('dense atlas keeps labels separate on desktop and exposes all concepts on m
 });
 
 test('connection selection shows its papers and exports reproducible data',async({page})=>{
- await page.goto('/uro-daily-pick/insights');
+ await page.goto('/uro-daily-pick/insights?view=knowledge');
  const link=page.getByRole('button',{name:'prostate cancer and active surveillance: 12 shared papers',exact:true});
  await link.focus();await page.keyboard.press('Enter');
  await expect(page.getByRole('complementary',{name:'Selected research'})).toContainText('Jaccard overlap');

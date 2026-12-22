@@ -181,7 +181,46 @@ export function buildConceptCommunityTree(data, { resolution = COMMUNITY_RESOLUT
     currentEdges = [...aggregate.values()];
     levels.push(items.map((item) => item.members));
   }
-  const roots = items;
+  return assembleTree(data, original, byId, items, edges, levels, resolution);
+}
+
+// The larger dictionary index is projected in a worker. Share the same
+// drill-down, selection and distinct-paper rollup as the AI concept map.
+export function termCommunityTree(data, hierarchy) {
+  const original = data.nodes;
+  const byId = new Map(original.map((node) => [node.id, node]));
+  function branch(part) {
+    if (typeof part === "number") {
+      const id = original[part].id;
+      return { id, members: [id], children: [] };
+    }
+    const children = part.map(branch);
+    const members = children.flatMap((child) => child.members).sort(compare);
+    return { id: "group:" + fingerprint(members), members, children };
+  }
+  return assembleTree(data, original, byId, hierarchy.map(branch), [], [], COMMUNITY_RESOLUTION);
+}
+
+// Prefer a specific topic over research boilerplate when naming a term group.
+// This affects only the displayed label, never membership, edges or evidence.
+const commonMethods = new Set([
+  "techniques",
+  "measures",
+  "incidence",
+  "prevalence",
+  "sample size",
+  "control groups",
+  "logistic regression",
+  "sensitivity",
+  "specificity",
+  "in vitro",
+  "prospective studies",
+  "staining",
+  "medical records",
+  "screening",
+  "questionnaires",
+]);
+function assembleTree(data, original, byId, roots, edges, levels, resolution) {
   const tree = new Map(),
     parent = new Map(),
     colors = new Map();
@@ -213,6 +252,17 @@ export function buildConceptCommunityTree(data, { resolution = COMMUNITY_RESOLUT
           strength.get(b.id) - strength.get(a.id) ||
           compare(a.id, b.id),
       );
+    if (data.termIndex) {
+      const primary = representatives.find(
+        (n) =>
+          !commonMethods.has(n.label.toLowerCase()) &&
+          !genericLabels.has(n.label.toLowerCase()) &&
+          n.document_count >= representatives[0].document_count * 0.15,
+      );
+      const label = (primary || representatives[0]).label;
+      labelCache.set(item.id, label);
+      return label;
+    }
     const labels = [...new Set(representatives.map((node) => node.label))].slice(0, 3);
     const label = labels.join(" · ");
     labelCache.set(item.id, label);
@@ -251,7 +301,10 @@ export function buildConceptCommunityTree(data, { resolution = COMMUNITY_RESOLUT
             ? { ...byId.get(members[0]), node_type: "concept", concept_count: 1, color: colors.get(item.id) }
             : {
                 id: item.id,
-                label: labelOf(item),
+                label:
+                  data.termIndex && members.length !== item.members.length
+                    ? labelOf({ members, id: "trim:" + fingerprint(members) })
+                    : labelOf(item),
                 kind: "community",
                 node_type: "group",
                 concept_count: members.length,
@@ -315,7 +368,9 @@ export function buildConceptCommunityTree(data, { resolution = COMMUNITY_RESOLUT
             ? papersOf(allMembers).length
             : Number(data.matched_documents ?? papersOf(allMembers).length),
           graph_filters: data.filters || {},
-          algorithm: "deterministic-connected-modularity-v1",
+          algorithm: data.termIndex
+            ? "recursive-connected-modularity-v1"
+            : "deterministic-connected-modularity-v1",
           resolution,
           breadcrumbs: this.breadcrumbs(path),
         },

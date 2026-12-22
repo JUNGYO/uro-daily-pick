@@ -56,6 +56,28 @@ try {
   await db.exec('RESET ROLE;SET ROLE service_role');
   assert.equal(await scalar('SELECT public.research_navigation_contract() v'),2,'Deployment rejects the older category-only RPC contract');
   await login(owner);
+  await db.exec(`RESET ROLE;
+    INSERT INTO app_private.institution_workers(id,name,token_hash)
+      VALUES ('${owner}','Fixture',encode(sha256(convert_to(repeat('z',48),'UTF8')),'hex'));
+    SET ROLE anon`);
+  const index = {terms:[['Example','M0000001','C']],docs:[['910001','2026','rct',[0]]]};
+  const publish = (payload, token='z'.repeat(48), at='2020-01-02') =>
+    scalar('SELECT public.publish_term_atlas($1,$2,$3,$4) v',[owner,token,at,payload]);
+  await assert.rejects(scalar('SELECT public.reader_term_atlas() v'), /permission denied/);
+  await assert.rejects(scalar('SELECT public.reader_term_analysis() v'), /permission denied/);
+  await assert.rejects(publish(index,'invalid'), /Worker authentication/);
+  await assert.rejects(publish({...index,body:'never'}), /Invalid index/);
+  await assert.rejects(publish({...index,docs:[...index.docs,...index.docs]}), /Invalid document/);
+  await assert.rejects(publish({...index,docs:[['910001','2026','rct',[1]]]}), /Invalid document/);
+  const saved = await publish(index);
+  await assert.rejects(publish(index,undefined,'2020-01-01'), /Superseded/);
+  await login(owner);
+  await assert.rejects(scalar('SELECT payload v FROM app_private.term_atlas'), /permission denied/);
+  assert.deepEqual((await scalar('SELECT public.reader_term_atlas() v')).index,index);
+  assert.equal((await scalar('SELECT public.reader_term_atlas($1) v',[saved.revision])).index,null);
+  assert.equal((await scalar('SELECT public.reader_term_analysis() v')).indexed,154);
+  assert.equal((await scalar("SELECT public.reader_term_analysis('M0000001') v")).docs.length,0);
+  await assert.rejects(scalar("SELECT public.reader_term_analysis(null,'M0000001') v"), /Invalid selection/);
   const whole = await graph({});
   assert.equal(whole.indexed_documents,154);
   assert.equal(whole.nodes.length,151,'Every original-bound canonical entity is present, including rare isolated concepts');

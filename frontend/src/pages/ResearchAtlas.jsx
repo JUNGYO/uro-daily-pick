@@ -189,7 +189,7 @@ export default function ResearchAtlas() {
         next.delete(key);
     }
     if ("concept" in fields) next.delete("direction");
-    next.delete("view");
+    next.set("view", "knowledge");
     for (const [k, v] of Object.entries(fields)) {
       if (v === null || v === "") next.delete(k);
       else next.set(k, String(v));
@@ -404,9 +404,10 @@ export default function ResearchAtlas() {
             <p>Research connections from concepts found in full texts.</p>
           </div>
           <nav className="atlas-tabs" aria-label="Insights views">
-            <Link aria-current="page" to="/insights">
+            <Link to="/insights">All texts</Link>
+            <Link aria-current="page" to="/insights?view=knowledge">
               <Network size={17} />
-              Research atlas
+              AI analysis
             </Link>
             <Link to="/insights?view=activity">My activity</Link>
           </nav>
@@ -440,7 +441,9 @@ export default function ResearchAtlas() {
                 Concept community: {tree?.breadcrumbs(scopeCluster).at(-1)?.label || "Selected group"}
               </span>
             )}
-            {(project || library || topic) && <Link to="/insights">Explore all indexed literature</Link>}
+            {(project || library || topic) && (
+              <Link to="/insights?view=knowledge">Explore all indexed literature</Link>
+            )}
           </nav>
         )}
         <div className="atlas-controls">
@@ -483,7 +486,7 @@ export default function ResearchAtlas() {
                 value={from}
                 onChange={(e) => update({ from: e.target.value, to: Math.max(Number(e.target.value), to) })}
               >
-                {Array.from({ length: THIS_YEAR - 1999 }, (_, i) => 2000 + i).map((y) => (
+                {Array.from({ length: Math.max(THIS_YEAR, to) - 1999 }, (_, i) => 2000 + i).map((y) => (
                   <option key={y}>{y}</option>
                 ))}
               </select>
@@ -494,7 +497,7 @@ export default function ResearchAtlas() {
                 value={to}
                 onChange={(e) => update({ to: e.target.value, from: Math.min(Number(e.target.value), from) })}
               >
-                {Array.from({ length: THIS_YEAR - 1999 }, (_, i) => 2000 + i).map((y) => (
+                {Array.from({ length: Math.max(THIS_YEAR, to) - 1999 }, (_, i) => 2000 + i).map((y) => (
                   <option key={y}>{y}</option>
                 ))}
               </select>

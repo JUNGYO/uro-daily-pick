@@ -18,7 +18,7 @@ const activate = (event, callback) => {
   }
 };
 const nodeDescription = (node) =>
-  `${node.label}, ${isConceptGroup(node) ? `${number(node.concept_count)} concepts, ` : ""}${number(node.document_count)} papers, ${CATEGORY_LABELS[node.kind] || "Unclassified"}${isConceptGroup(node) ? ". Open group" : ""}`;
+  `${node.label}, ${isConceptGroup(node) ? `${number(node.concept_count)} concepts, ` : ""}${number(node.document_count)} papers, ${node.kind === "term" ? "MeSH term" : CATEGORY_LABELS[node.kind] || "Unclassified"}${isConceptGroup(node) ? ". Open group" : ""}`;
 
 export default function ConceptAtlas({
   data,
@@ -56,7 +56,7 @@ export default function ConceptAtlas({
   );
   const edges = data.edges || [];
   const coverage = conceptMapCoverage(data);
-  const height = width < 500 ? 470 : 560;
+  const height = data.termIndex ? (width < 500 ? 440 : 490) : width < 500 ? 470 : 560;
   const scopeKey = `${data.map?.level || "overview"}:${data.map?.cluster || ""}:${data.map?.category || ""}:${data.map?.prefix || ""}:${selected || ""}:${peer || ""}`;
   useEffect(() => {
     const element = canvas.current;
@@ -290,7 +290,9 @@ export default function ConceptAtlas({
                     <small>
                       {isConceptGroup(node)
                         ? `${number(node.concept_count)} concepts · Open group`
-                        : CATEGORY_LABELS[node.kind] || "Unclassified"}
+                        : node.kind === "term"
+                          ? "MeSH term"
+                          : CATEGORY_LABELS[node.kind] || "Unclassified"}
                     </small>
                   </span>
                   <span className="concept-atlas-list-count">
@@ -374,8 +376,20 @@ export default function ConceptAtlas({
                       x2={target.x}
                       y2={target.y}
                       stroke={active ? "#244fb4" : "#8294ae"}
-                      strokeOpacity={highlighted && !active ? 0.1 : active ? 0.8 : 0.28}
-                      strokeWidth={1 + (edgeWidth(edge.weight) - 1) * 0.5}
+                      strokeOpacity={
+                        data.termIndex
+                          ? active
+                            ? 0.85
+                            : highlighted
+                              ? 0.05
+                              : 0.19
+                          : highlighted && !active
+                            ? 0.1
+                            : active
+                              ? 0.8
+                              : 0.28
+                      }
+                      strokeWidth={1 + (edgeWidth(edge.weight) - 1) * (data.termIndex ? 0.29 : 0.5)}
                     />
                     <line
                       x1={source.x}
@@ -465,7 +479,7 @@ export default function ConceptAtlas({
                         style={{ fontSize: label.fontSize, strokeWidth: 4 / zoom }}
                       >
                         {label.label}
-                        {group && (
+                        {group && (!data.termIndex || point.r <= 16) && (
                           <tspan
                             className="concept-atlas-label-detail"
                             x={label.x}
@@ -538,7 +552,12 @@ export default function ConceptAtlas({
       </div>
       <details className="concept-atlas-method">
         <summary>What this map represents</summary>
-        {communities ? (
+        {data.termIndex ? (
+          <p>
+            Groups reflect terms found in the same papers. Each label names one frequent member. Open a group
+            to explore all its terms. Papers can belong to multiple groups.
+          </p>
+        ) : communities ? (
           <>
             <p>
               Every extracted concept is included, including rare concepts and those without a MeSH match.

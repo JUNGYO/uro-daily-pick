@@ -4,14 +4,14 @@ import {
 } from "../../frontend/node_modules/@playwright/test/index.mjs";
 import AxeBuilder from "../../frontend/node_modules/@axe-core/playwright/dist/index.mjs";
 
-const start = "/uro-daily-pick/insights?scenario=atlas-whole-corpus";
+const start = "/uro-daily-pick/insights?view=knowledge&scenario=atlas-whole-corpus";
 const rareLabel = "Rare pathway outside the first hundred";
 const rareId = (1129).toString(16).padStart(24, "0");
 const graph = (page) =>
   page.getByRole("group", { name: "Concept map from full texts" });
 const parameters = (page) => new URL(page.url()).searchParams;
 const researchStart =
-  "/uro-daily-pick/insights?scenario=atlas-research-communities";
+  "/uro-daily-pick/insights?view=knowledge&scenario=atlas-research-communities";
 const researchRareLabel = "Rare longitudinal stone outcome";
 const researchRareId = (12119).toString(16).padStart(24, "0");
 

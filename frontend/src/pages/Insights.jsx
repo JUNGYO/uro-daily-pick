@@ -28,15 +28,33 @@ import {
 import { Loader2, TrendingUp, BookOpen, Zap } from "lucide-react";
 import "../insights.css";
 import ResearchAtlas from "./ResearchAtlas";
+import TermAtlas from "./TermAtlas";
 
 export default function Insights() {
   const [params] = useSearchParams();
   const legacyActivity = ["period", "activity", "topic", "method", "day", "month"].some((k) => params.has(k));
-  return params.get("view") === "activity" || (legacyActivity && params.get("view") !== "knowledge") ? (
-    <PersonalInsights />
-  ) : (
-    <ResearchAtlas />
-  );
+  if (params.get("view") === "activity" || (legacyActivity && params.get("view") !== "knowledge"))
+    return <PersonalInsights />;
+  const legacy = [
+    "concept",
+    "with",
+    "q",
+    "from",
+    "to",
+    "design",
+    "journal",
+    "category",
+    "prefix",
+    "cluster",
+    "project",
+    "library",
+    "scopeConcept",
+    "scopeCluster",
+    "scopeCategory",
+    "relation",
+    "returnTo",
+  ].some((k) => params.has(k));
+  return params.get("view") === "knowledge" || legacy ? <ResearchAtlas /> : <TermAtlas />;
 }
 
 function PersonalInsights() {
@@ -181,7 +199,8 @@ function PersonalInsights() {
       <div className="p-4 sm:p-6 max-w-[800px] mx-auto">
         <h1 className="text-[1.111rem] font-bold text-text1 mb-5">Research Insights</h1>
         <nav className="knowledge-nav">
-          <Link to="/insights">Research atlas</Link>
+          <Link to="/insights">All texts</Link>
+          <Link to="/insights?view=knowledge">AI analysis</Link>
         </nav>
         <div className="insights-controls">
           <label>

@@ -786,6 +786,7 @@ export const supabase = {
         Object.assign(person, { access_status: args.p_status, access_revision: person.access_revision + 1, access_note: args.p_note });
         return { data: { id: person.id, status: person.access_status } };
       }
+      if (name === "reader_term_atlas" || name==="reader_term_analysis") return knowledgeRpc(name,args,scenario,db.papers);
       if (name.startsWith("knowledge_")) return knowledgeRpc(name, args, scenario, db.papers);
       const ready = (p) =>
         p.fulltext_available && p.summary_basis === "fulltext";
