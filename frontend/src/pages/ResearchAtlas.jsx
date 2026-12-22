@@ -10,6 +10,7 @@ import { ENGLISH_RESOURCE, KnowledgeNarrative, ScientificPaper } from "../compon
 import "../knowledge.css";
 import { switchRelationship } from "../lib/researchNavigation";
 import ConceptAtlas from "../components/ConceptAtlas";
+import { IndexCoverage, PairEvidence } from "../components/AtlasEvidence";
 import CitationNetwork from "../components/CitationNetwork";
 import { CATEGORY_LABELS, categoryColor } from "../lib/researchNetwork";
 import { browseConceptMap, resetConceptMap, selectConceptMap } from "../lib/conceptNavigation";
@@ -321,9 +322,20 @@ export default function ResearchAtlas() {
     data: scoped.data?._communityScopeRequest === scopeKey ? scoped.data : null,
   };
   const r = communityScopeResource(currentGraph, currentScoped, { usesScopedData, invalidCluster });
+  // In large overviews draw recurring links first. The entire membership graph
+  // still determines the communities. Reveal even one-paper links on drill-in.
+  const visibleMinimum =
+    !params.has("min") &&
+    !selected &&
+    !clusterPath &&
+    fullGraph &&
+    graphData.edges.length >= 1000 &&
+    graphData.edges.some((e) => e.weight >= 3)
+      ? 3
+      : minimum;
   const graphView = useMemo(
-    () => tree?.view(clusterPath, { selected, peer, minimum }),
-    [tree, clusterPath, selected, peer, minimum],
+    () => tree?.view(clusterPath, { selected, peer, minimum: visibleMinimum }),
+    [tree, clusterPath, selected, peer, visibleMinimum],
   );
   const d =
     r.data && graphView && (relation === "concepts" || needsStart)
@@ -553,6 +565,7 @@ export default function ResearchAtlas() {
         <Resource resource={r} {...ENGLISH_RESOURCE}>
           {d && (
             <>
+              {relation === "concepts" && <IndexCoverage data={d} />}
               <div className="atlas-status">
                 <span>
                   <b>{num(d.matched_documents)}</b> matching papers
@@ -671,7 +684,7 @@ export default function ResearchAtlas() {
                       onDrill={(node) => browse(node.drill)}
                       breadcrumbs={mapBreadcrumbs}
                       onReset={resetMap}
-                      minimum={minimum}
+                      minimum={visibleMinimum}
                       setMinimum={(min) => update({ min })}
                       loading={r.refreshing}
                     />
@@ -778,6 +791,16 @@ export default function ResearchAtlas() {
                   </aside>
                 )}
               </div>
+              {relation === "concepts" && fullGraph && (
+                <PairEvidence
+                  key={JSON.stringify([graphKey, clusterPath, selected])}
+                  graph={graphData}
+                  members={clusterMembers}
+                  focus={d.focus || selected}
+                  peer={d.peer || peer}
+                  onPair={(a, b) => update({ concept: a, with: b, cluster: null })}
+                />
+              )}
               <Timeline years={d.years} choose={(year) => update({ from: year, to: year })} />
               <section className="atlas-paper-section">
                 <div className="atlas-section-heading">

@@ -247,7 +247,7 @@ class KnowledgeStore:
             if not same_original:
                 self.db.execute("UPDATE concepts SET dirty_since=CASE WHEN dirty=0 THEN ? ELSE dirty_since END,dirty=1 WHERE id IN (SELECT concept_id FROM memberships WHERE pmid=?)", (now(),pmid))
                 self.db.execute("DELETE FROM publications WHERE kind='page' AND id IN (SELECT concept_id FROM memberships WHERE pmid=?)", (pmid,))
-                self.db.execute("DELETE FROM publications WHERE kind IN ('source','science') AND id=?", (pmid,))
+                self.db.execute("DELETE FROM publications WHERE kind IN ('source','science','bibliography','document_terms') AND id=?", (pmid,))
                 self.db.execute("DELETE FROM findings WHERE pmid=?", (pmid,))
                 self.db.execute("DELETE FROM memberships WHERE pmid=?", (pmid,))
             self.db.execute("""INSERT INTO sources VALUES (?,?,?,?,'pending',0,0,?) ON CONFLICT(pmid)
@@ -260,7 +260,7 @@ class KnowledgeStore:
             self.db.execute("UPDATE concepts SET dirty_since=CASE WHEN dirty=0 THEN ? ELSE dirty_since END,dirty=1 WHERE id IN (SELECT concept_id FROM memberships WHERE pmid=?)", (now(),pmid))
             self.db.execute("DELETE FROM findings WHERE pmid=?", (pmid,))
             self.db.execute("DELETE FROM memberships WHERE pmid=?", (pmid,))
-            self.db.execute("DELETE FROM publications WHERE kind IN ('source','science') AND id=?", (pmid,))
+            self.db.execute("DELETE FROM publications WHERE kind IN ('source','science','bibliography','document_terms') AND id=?", (pmid,))
             self.db.execute("UPDATE sources SET state='withdrawn' WHERE pmid=?", (pmid,))
 
     def stage(self, kind, identity, payload):

@@ -156,6 +156,27 @@ def _aligned_long_form(short, candidate):
     return result
 
 
+# Only normalized full forms. Never infer an abbreviation from a specialty,
+# another paper, a shared author or a nearby mention.
+_FULL_FORMS = {
+    'androgen-deprivation therapy': 'androgen deprivation therapy',
+    'benign prostate hyperplasia': 'benign prostatic hyperplasia',
+    'prostatic specific antigen': 'prostate-specific antigen',
+    'prostatic-specific antigen': 'prostate-specific antigen',
+    'prostate specific antigen': 'prostate-specific antigen',
+    'robot assisted radical prostatectomy': 'robot-assisted radical prostatectomy',
+    'robot assisted laparoscopic radical prostatectomy': 'robot-assisted laparoscopic radical prostatectomy',
+}
+
+
+def canonical_form(label):
+    term = key(label)
+    if re.fullmatch(r'(?:metastatic |nonmetastatic |non-metastatic )?castrat(?:e|ion)[ -]resistant prostate (?:carcinoma|cancer)', term):
+        return re.sub(r'castrat(?:e|ion)[ -]resistant prostate (?:carcinoma|cancer)$',
+                      'castration-resistant prostate cancer', term)
+    return _FULL_FORMS.get(term, term)
+
+
 def definitions(body, short):
     """Only explicit LF (SF) / SF (LF) definitions in this paper's main text.
 
@@ -172,20 +193,35 @@ def definitions(body, short):
             prefix=re.split(r'[.;!?\n]',prefix)[-1].strip()
             candidate=_aligned_long_form(short,prefix)
         else:
-            before=body[:m.start()].rstrip()
+            before=body[max(0,m.start()-200):m.start()].rstrip()
             explicit=re.search(r'(?<!\w)'+re.escape(short)+r'$',before,re.I)
             candidate=_aligned_long_form(short,inside) if explicit else None
             # In SF (LF), the entire LF must align, not a suffix of unrelated text.
             if candidate and key(candidate)!=key(inside):candidate=None
         if candidate:
-            normalized=key(candidate)
+            normalized=canonical_form(candidate)
             found[normalized]={'label':normalized,'start':m.start(),'end':m.end(),
                 'hash':hashlib.sha256(m[0].encode()).hexdigest()}
+    # Structured glossaries also use "SF = long form" or "SF: long form".
+    # Require an explicit delimiter, a whole aligned phrase and a boundary.
+    pattern = (r'(?im)(?:^|[;\n])\s*(' + re.escape(short) +
+               r'\s*(?:=|:)\s*([^\n;,.()]{3,160}))(?=[;\n,.]|$)')
+    for m in re.finditer(pattern, body):
+        phrase=m[2].strip()
+        if not re.fullmatch(r'[\w\s\-/\u2010-\u2013]+',phrase) or re.search(r'\d',phrase):
+            continue
+        aligned=_aligned_long_form(short,phrase)
+        if not aligned or key(aligned)!=key(phrase):
+            continue
+        normalized=canonical_form(phrase)
+        found[normalized]={'label':normalized,'start':m.start(1),'end':m.end(1),
+            'hash':hashlib.sha256(m[1].encode()).hexdigest()}
     return list(found.values())
 
 
 def document_term(index, label, body, pmid):
-    value=index.resolve(label)
+    full_form=canonical_form(label)
+    value=index.resolve(full_form)
     short=value['status']!='exact' and is_short_form(label)
     proof=None
     method='exact' if value['status']=='exact' else 'lexical'
@@ -197,7 +233,7 @@ def document_term(index, label, body, pmid):
             method='definition'
         else:
             method='ambiguous' if candidates else 'unresolved'
-    label_out=value['label'] if value['status']=='exact' else proof['label'] if proof else key(label)
+    label_out=value['label'] if value['status']=='exact' else proof['label'] if proof else full_form
     identity=value['entity_id'] if value['status']=='exact' else hashlib.md5(
         (('Unresolved:'+pmid+':') if method in ('unresolved','ambiguous') else 'Text:').encode()+key(label_out).encode()).hexdigest()[:24]
     return {'matched_label':label,'entity_id':identity,'label':label_out,
@@ -217,7 +253,7 @@ def reconcile_document_terms(store,index,state,limit=10):
     done=0
     for row in store.db.execute("SELECT s.*,p.payload FROM sources s JOIN publications p ON p.kind='source' AND p.id=s.pmid WHERE s.state<>'withdrawn' ORDER BY s.pmid").fetchall():
         source=json.loads(row['payload'])
-        revision=digest([recipe,index.meta['sha256'],source])
+        revision=digest([recipe,'full-forms-v2',index.meta['sha256'],source])
         old=store.db.execute('SELECT revision FROM document_terms WHERE pmid=?',(row['pmid'],)).fetchone()
         if old and old[0]==revision:continue
         try:

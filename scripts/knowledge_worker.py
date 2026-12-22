@@ -68,6 +68,19 @@ def scan_catalog(store, state, limit=300):
     return len(rows)
 
 
+def retry_contract(schema):
+    """Bound a failed extraction retry while retaining the full evidence checks."""
+    if 'science' not in schema.get('properties', {}):
+        return schema
+    import copy
+    result = copy.deepcopy(schema)
+    fields = result['properties']
+    fields['concepts']['maxItems'] = 2
+    fields['concepts']['items']['properties']['aliases']['maxItems'] = 0
+    fields['findings']['maxItems'] = 1
+    return result
+
+
 def ask(system, content, schema, validate, state, deadline, *, cache_directory=None):
     from local_summary import MODEL, _checkpoint
     cache_dir = cache_directory or state.parent / 'knowledge' / 'candidates'
@@ -85,7 +98,10 @@ def ask(system, content, schema, validate, state, deadline, *, cache_directory=N
         # One shared slot per call, within the same GLOBAL four-slot admission.
         # Yield between calls; research's existing exclusive gate still wins.
         with literature_inference_scope(state):
-            raw = chat(system + error, content, schema, deadline=deadline)
+            retry = bool(error) and 'science' in schema.get('properties', {})
+            hint = (" On retry, return at most two concepts. Copy each English label verbatim from INSIDE its own exact evidence quote, with identical spelling and word boundaries. Leave aliases empty. Use at most one finding, with an exact concept label and the same block as its context. Omit findings entirely when unsupported. Omit unsupported numbers. For reference lists and acknowledgements return empty arrays. Include only directly supported scientific records."
+                    if retry else "")
+            raw = chat(system + error + hint, content, retry_contract(schema) if retry else schema, deadline=deadline)
         _checkpoint(cache, {'version': VERSION, 'model': MODEL, 'response': raw})
         try:
             return validate(json.loads(raw))
@@ -225,8 +241,16 @@ def refresh_bibliography(store):
 
 def sync_step(store, service, deadline):
     service.sync_deadline = deadline
-    for row in store.db.execute("""SELECT * FROM publications WHERE pending=1 AND retry_at<=?
-      ORDER BY CASE kind WHEN 'source' THEN 0 WHEN 'terms' THEN 1 WHEN 'document_terms' THEN 1 WHEN 'bibliography' THEN 2 WHEN 'science' THEN 3 WHEN 'page' THEN 4 ELSE 5 END,id LIMIT 10""", (time.time(),)).fetchall():
+    # Dependent publications must follow the matching source acknowledgement.
+    # A missing or superseded source is not a transport error.
+    for row in store.db.execute("""SELECT p.* FROM publications p WHERE p.pending=1 AND p.retry_at<=?
+      AND (p.kind NOT IN ('science','bibliography','document_terms') OR EXISTS (
+        SELECT 1 FROM publications s WHERE s.kind='source' AND s.id=p.id AND s.pending=0
+        AND json_extract(s.payload,'$.content_hash')=json_extract(p.payload,'$.content_hash')
+        AND json_extract(s.payload,'$.title')=json_extract(p.payload,'$.title')))
+      ORDER BY CASE p.kind WHEN 'source' THEN 0 WHEN 'terms' THEN 1 WHEN 'document_terms' THEN 1 WHEN 'bibliography' THEN 2 WHEN 'science' THEN 3 WHEN 'page' THEN 4 ELSE 5 END,p.retry_at,p.id LIMIT 10""", (time.time(),)).fetchall():
+        if deadline is not None and time.monotonic()+1 >= deadline:
+            break
         payload = json.loads(row["payload"])
         try:
             args = {"p_worker_id": service.config["id"], "p_token": service.token,
@@ -237,10 +261,16 @@ def sync_step(store, service, deadline):
             if result != {"id": row["id"], "revision": row["revision"]}:
                 raise ValueError("Publication revision not acknowledged")
             store.acknowledge(row["kind"], row["id"], row["revision"])
-        except (RuntimeError, ValueError, TimeoutError):
+        except (RuntimeError, ValueError, TimeoutError) as error:
+            # Keep the revision pending. Don't let a stale or rejected record
+            # consume a slot on every pass or print a paper, token or response.
+            status = getattr(error, "http_status", None)
+            delay = 3600 if status in (400, 409, 422) else 120
+            print(encode({"event": "knowledge_sync_deferred", "kind": row["kind"],
+                          "http_status": status, "retry_seconds": delay}), flush=True)
             with store.db:
-                store.db.execute("UPDATE publications SET retry_at=? WHERE kind=? AND id=? AND revision=?",
-                    (time.time()+120, row["kind"], row["id"], row["revision"]))
+                store.db.execute("UPDATE publications SET retry_at=? WHERE kind=? AND id=? AND revision=? AND pending=1",
+                    (time.time()+delay, row["kind"], row["id"], row["revision"]))
 
 
 def refresh_network_bibliography(store, limit=2):

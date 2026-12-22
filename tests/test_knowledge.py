@@ -231,6 +231,41 @@ class KnowledgeTests(unittest.TestCase):
         self.assertIn('250',chat.call_args.args[0])
         self.assertIn('context',chat.call_args.args[0])
 
+    def test_child_metadata_waits_for_matching_source_and_expires_on_change(self):
+        sent = []
+        class Service:
+            config = {'id': 'worker'}
+            token = 'test'
+            def request(self, path, args):
+                sent.append(args['p_kind'])
+                return {'id': '12345', 'revision': args['p_revision']}
+        same = dict(title=self.paper['title'],content_hash=self.document['content_hash'])
+        self.store.stage('bibliography', '12345', same)
+        sync_step(self.store, Service(), None)
+        self.assertEqual(sent, [])
+        self.store.stage('source', '12345', same)
+        self.store.stage('document_terms', '12345', dict(same,title='Other'))
+        sync_step(self.store, Service(), None)
+        self.assertEqual(sent, ['source'])
+        sync_step(self.store, Service(), None)
+        self.assertEqual(sent, ['source','bibliography'])
+        self.store.observe(dict(self.paper,title='Corrected'),self.document)
+        self.assertEqual(self.store.db.execute("SELECT count(*) FROM publications WHERE id='12345'").fetchone()[0],0)
+
+    def test_retry_preserves_block_locations_and_leaves_initial_schema_alone(self):
+        from knowledge import concept_schema
+        from knowledge_worker import retry_contract
+        schema = concept_schema([{'id':'block-1'}])
+        self.assertIs(retry_contract(schema),schema)
+        schema['properties']['science'] = {'type':'object'}
+        retry = retry_contract(schema)
+        self.assertEqual(schema['properties']['concepts']['maxItems'],6)
+        self.assertEqual(retry['properties']['concepts']['maxItems'],2)
+        self.assertEqual(retry['properties']['findings']['maxItems'],1)
+        item = retry['properties']['concepts']['items']['properties']
+        self.assertEqual(item['aliases']['maxItems'],0)
+        self.assertEqual(item['evidence']['items']['properties']['location']['enum'],['block-1'])
+
     def test_failed_sync_retains_outbox(self):
         self.store.complete(self.row(), [FRAGMENT])
         class Service:

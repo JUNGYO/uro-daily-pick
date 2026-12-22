@@ -1,0 +1,232 @@
+.atlas-index,
+.atlas-pairs {
+  color: #233f57;
+  border: 1px solid #d7e0e9;
+  border-radius: 15px;
+  background: #fff;
+  font-variant-numeric: tabular-nums;
+}
+.atlas-index,
+.atlas-index > div,
+.atlas-pairs header,
+.atlas-pairs footer,
+.atlas-pairs footer div,
+.atlas-pair-toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.atlas-index,
+.atlas-pairs header,
+.atlas-pairs footer {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.atlas-index {
+  padding: 15px 22px;
+  margin: 8px 0 13px;
+  background: #f6fafb;
+  gap: 14px 42px;
+}
+.atlas-index > div:first-child {
+  flex: 1 1 300px;
+  max-width: 560px;
+}
+.atlas-index > div > div {
+  flex: 1;
+  min-width: 0;
+}
+.atlas-index strong {
+  font-size: 28px;
+  font-weight: 650;
+  color: #116c70;
+  letter-spacing: -0.045em;
+}
+.atlas-index b,
+.atlas-index time {
+  display: block;
+  font-size: 13px;
+  font-weight: 650;
+}
+.atlas-index small {
+  font-size: 11.5px;
+  color: #526b80;
+}
+.atlas-index progress {
+  display: block;
+  width: 100%;
+  height: 5px;
+  accent-color: #147677;
+  margin: 6px 0 3px;
+  border: 0;
+}
+.atlas-index progress::-webkit-progress-bar {
+  background: #dce7ea;
+  border-radius: 4px;
+}
+.atlas-index progress::-webkit-progress-value {
+  background: #147677;
+  border-radius: 4px;
+}
+.atlas-index time {
+  margin-top: 5px;
+}
+.atlas-pairs {
+  padding: 21px 22px 14px;
+  margin: 18px 0;
+}
+.atlas-pairs h2 {
+  font-size: 18px;
+  margin: 4px 0 0;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.atlas-pairs p,
+.atlas-pairs footer {
+  color: #546b80;
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 8px 0 14px;
+}
+.atlas-pairs button {
+  background: transparent;
+  color: #314f69;
+  font: inherit;
+  border: none;
+  cursor: pointer;
+  min-height: 34px;
+}
+.atlas-pairs button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.atlas-pairs button:focus-visible {
+  outline: 2px solid #178087;
+  outline-offset: 1px;
+}
+.atlas-pair-toggle {
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: #edf3f6;
+  font-size: 12px;
+}
+.atlas-pair-toggle button,
+.atlas-pairs footer button {
+  border-radius: 7px;
+  padding: 4px 10px;
+  font-weight: 600;
+}
+.atlas-pair-toggle button[aria-pressed="true"] {
+  color: #fff;
+  background: #245375;
+}
+.atlas-pairs .atlas-pair,
+.atlas-pair-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(100px, 24%) 104px;
+  width: 100%;
+  gap: 22px;
+  padding: 11px 12px;
+  text-align: left;
+  align-items: center;
+  border-bottom: 1px solid #e6edf2;
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 550;
+}
+.atlas-pair-head {
+  background: #f6f9fb;
+  color: #50667b;
+  font-weight: 600;
+  font-size: 12px;
+}
+.atlas-pair-head span:not(:first-child) {
+  text-align: right;
+}
+.atlas-pair-head span:last-child {
+  padding-right: 20px;
+}
+.atlas-pair span:first-child {
+  overflow-wrap: anywhere;
+}
+.atlas-pair i {
+  font-style: normal;
+  color: #6a8191;
+  margin: 0 5px;
+}
+.atlas-pair > span:not(:first-child) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: end;
+}
+.atlas-pair > span:nth-child(2) {
+  font-weight: 700;
+  color: #116c70;
+}
+.atlas-pair-bar {
+  display: block;
+  width: calc(100% - 50px);
+  margin-right: auto;
+  background: #e1eeef;
+  border-radius: 3px;
+}
+.atlas-pair-bar i {
+  display: block;
+  height: 7px;
+  margin: 0;
+  background: #288486;
+  border-radius: 3px;
+  min-width: 1px;
+}
+.atlas-pair:hover,
+.atlas-pair[aria-pressed="true"],
+.atlas-pairs footer button:enabled:hover {
+  background: #eff8f8;
+  color: #115c62;
+}
+.atlas-pairs footer {
+  margin: 10px 0 0;
+  overflow-wrap: anywhere;
+}
+.atlas-pairs footer > span {
+  flex: 1 1 320px;
+}
+.atlas-pairs footer div {
+  gap: 5px;
+}
+@media (max-width: 670px) {
+  .atlas-pairs,
+  .atlas-index {
+    padding: 15px 13px;
+  }
+  .atlas-index strong {
+    font-size: 23px;
+  }
+  .atlas-pairs .atlas-pair,
+  .atlas-pair-head {
+    grid-template-columns: minmax(0, 1fr) 50px 70px;
+    gap: 8px;
+    padding: 10px 3px;
+    font-size: 12px;
+  }
+  .atlas-pair-head {
+    font-size: 11px;
+  }
+  .atlas-pair-head span:last-child {
+    padding-right: 5px;
+  }
+  .atlas-pair-bar {
+    display: none;
+  }
+  .atlas-pair > span:last-child {
+    gap: 1px;
+  }
+  .atlas-pair-toggle {
+    font-size: 11px;
+  }
+  .atlas-pair-toggle button {
+    padding: 3px 7px;
+  }
+}
