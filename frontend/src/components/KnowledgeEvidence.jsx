@@ -64,7 +64,7 @@ const FACT_LABELS = {
   outcome: "Outcome",
   limitation: "Limitation",
 };
-function ScientificRecord({ pmid }) {
+export function ScientificRecord({ pmid }) {
   const r = useResource(() => rpc("knowledge_paper", { p_pmid: pmid }), [pmid]);
   const d = r.data,
     s = d?.science,

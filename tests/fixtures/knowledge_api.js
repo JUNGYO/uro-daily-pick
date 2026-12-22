@@ -31,6 +31,25 @@ const nodes = [
 ];
 let liveAtlasCalls = 0;
 export function knowledgeRpc(name, args, scenario, papers) {
+  if (name === "reader_term_atlas") {
+    const terms = [
+      ["Prostate Cancer","M0017834","C"],["Prostate-Specific Antigen","M0026444","D"],
+      ["Urinary Bladder Cancer","M0332202","C"],["Carcinoma, Renal Cell","M0003442","C"],
+      ["Urinary Incontinence","M0022370","C"],["Kidney Calculi","M0012008","C"],
+      ["Erectile Dysfunction","M0011178","C"],["Prostatectomy","M0017824","E"],
+      ["Screening","M0000111","E"],["Cystectomy","M0000112","E"],
+      ["Nephrectomy","M0000113","E"],["Ureteroscopy","M0000114","E"],
+      ["Testosterone","M0000115","D"],["Pelvic Floor","M0000116","A"]
+    ];
+    const docs = [[0,1,7],[0,8,7],[2,9],[3,10],[4,13],[5,11],[6,12],[0,1,8],[]]
+      .map((ids,i)=>[String(12345670+i),String(2026-i),i%2?"review":"rct",ids]);
+    return {data:{generated_at:"2026-01-01T00:00:00Z",revision:"fixture",index:args.p_known?null:{terms,docs}},error:null};
+  }
+  if(name === "reader_term_analysis") return {data:{
+    focus:args.p_focus?"a".repeat(24):null, peer:args.p_peer?"b".repeat(24):null,
+    indexed:2,structured:2,updated_at:"2026-01-01T00:00:00Z",
+    docs:[["12345670",2026,"rct",true],["12345671",2025,"review",true]]
+  },error:null};
   if (
     scenario === "atlas-research-communities" &&
     ["knowledge_concept_map", "knowledge_network"].includes(name)

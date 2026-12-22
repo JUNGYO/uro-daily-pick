@@ -1,0 +1,40 @@
+import {test,expect} from "../../frontend/node_modules/@playwright/test/index.mjs";
+import AxeBuilder from "../../frontend/node_modules/@axe-core/playwright/dist/index.mjs";
+for(const width of [1440,390,320]) test("Term atlas linked evidence at "+width,async({page},info)=>{
+ await page.route(/https?:\/\//,r=>new URL(r.request().url()).hostname==="127.0.0.1"?r.continue():r.abort());
+ await page.setViewportSize({width,height:1050});
+ await page.goto("/uro-daily-pick/insights");
+ await expect(page.getByRole("heading",{name:"Research atlas"})).toBeVisible();
+ await expect(page.locator(".tm-strip")).toContainText("9");
+ await expect(page.getByRole("group",{name:"Concept map from full texts"})).toBeVisible();
+ await expect(page.locator(".tm-graph")).toContainText("14 concepts");
+ expect(await page.locator(".tm").innerText()).not.toMatch(/[가-힣]/);
+ await page.screenshot({path:info.outputPath("overview.png")});
+ await page.getByLabel("Search all terms").fill("전립선암");
+ await page.getByLabel("Search all terms").press("Enter");
+ await expect(page).toHaveURL(/term=M0017834/);
+ const count=await page.locator(".tm-rank").count();
+ await page.getByLabel("Search all terms").fill("PSA");
+ await page.getByLabel("Search all terms").press("Enter");
+ await expect(page).toHaveURL(/pair=M0026444/);
+ await expect(page.locator(".tm-rank")).toHaveCount(count);
+ await expect(page.locator(".tm-compare")).toContainText("In both 1");
+ await expect(page.locator(".tm-paper")).toHaveCount(2);
+ await page.locator(".tm-compare").getByRole("button",{name:/In both/}).click();
+ await expect(page.locator(".tm-paper")).toHaveCount(1);
+ await page.getByRole("button",{name:"Study details",exact:true}).click();
+ await expect(page.getByRole("region",{name:"Reported results"})).toBeVisible();
+ await page.screenshot({path:info.outputPath("pair.png")});
+ await page.getByLabel("Study design").selectOption("rct");
+ await expect(page.locator(".tm-compare")).toContainText("Text matches 1");
+ await page.reload();
+ await expect(page.getByLabel("Study design")).toHaveValue("rct");
+ await expect(page.locator(".tm-selection")).toContainText("Prostate-Specific Antigen");
+ expect(await page.evaluate(()=>Math.max(document.documentElement.scrollWidth,document.querySelector(".tm").scrollWidth)<=innerWidth)).toBe(true);
+ if(width===1440) {
+  const result=await new AxeBuilder({page}).include(".tm").withTags(["wcag2a","wcag2aa"]).analyze();
+  expect(result.violations.map(v=>[v.id,v.nodes.map(n=>n.target)])).toEqual([]);
+ }
+ await page.getByRole("link",{name:"Explore AI map"}).click();
+ await expect(page).toHaveURL(/view=knowledge.*design=rct.*concept=a{24}.*with=b{24}/);
+});
