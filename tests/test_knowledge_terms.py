@@ -89,6 +89,18 @@ class KnowledgeTermsTests(unittest.TestCase):
         b=document_term(self.index,'PCA','No definition.','2')
         self.assertNotEqual(a['entity_id'],b['entity_id'],'Unknown short forms cannot link unrelated papers')
 
+    def test_variant_full_forms_glossaries_and_ambiguous_acronyms(self):
+        def term(label, body=''):
+            return document_term(self.index,label,body,'4')
+        adt = term('androgen deprivation therapy')
+        self.assertEqual(term('androgen-deprivation therapy')['entity_id'],adt['entity_id'])
+        self.assertEqual(term('ADT','ADT = androgen deprivation therapy; RP: radical prostatectomy')['entity_id'],adt['entity_id'])
+        self.assertEqual(term('PCa','PCa: prostate cancer')['label'],'Prostate Cancer')
+        self.assertEqual(term('PSA','PSA: 2.5 ng/mL')['resolution'],'unresolved')
+        self.assertEqual(term('PCA','PCA: prostate cancer; PCA: principal component analysis')['resolution'],'ambiguous')
+        self.assertNotEqual(term('castration resistant prostate cancer')['entity_id'],
+                            term('metastatic castration-resistant prostate cancer')['entity_id'])
+
     def test_spelled_out_terms_and_source_defined_short_forms_share_identity(self):
         long=document_term(self.index,'radical prostatectomy','','1')
         short=document_term(self.index,'RP','Men had radical prostatectomy (RP).','2')
