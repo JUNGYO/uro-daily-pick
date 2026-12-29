@@ -95,3 +95,35 @@ test("topic timeline distinguishes results from unindexed papers",async({page})=
  await expect(page).toHaveURL(/evidence=results/);
  await expect(page.locator('.tm-compare button[aria-pressed=true]')).toContainText("Reported results");
 });
+
+test("the origin breakdown opens exact sets, including cross-index pairs",async({page})=>{
+ await page.goto("/uro-daily-pick/insights?term=M0017834&pair=M0026444");
+ const mix=page.getByRole("group",{name:"Index overlap"});
+ for (const [kind,badge] of [["MeSH only","MeSH"],["Both","Both indexes"],["AI only","AI"],["Split pair","Combined"]]) {
+   const button=mix.getByRole("button",{name:new RegExp(kind+".*1")});
+   await button.click();
+   await expect(page.locator(".tm-paper .tm-source")).toHaveText([badge]);
+ }
+ await page.reload();
+ await expect(page.locator(".tm-paper .tm-source")).toHaveText(["Combined"]);
+ await page.locator(".tm-shortcuts").getByRole("button",{name:"Papers"}).click();
+ await expect(page.locator(".tm-paper")).toHaveCount(4);
+ await page.locator(".tl-bar-row").filter({hasText:"Prostatectomy"}).click();
+ await expect(page).toHaveURL(/term=M0017834&pair=M0026444&evidence=also-M0017824/);
+ await expect(page.locator(".tm-paper")).toHaveCount(2);
+ await page.getByLabel("Study design").selectOption("rct");
+ await expect(page).not.toHaveURL(/evidence=also/);
+});
+
+test("a topic can be compared with the rest of the filtered collection",async({page})=>{
+ await page.goto("/uro-daily-pick/insights?term=M0017834");
+ await page.getByRole("button",{name:"More common here"}).click();
+ await expect(page.locator(".tl-periods")).toContainText("Other papers · 6 papers");
+ await expect(page.locator(".tl-periods")).toContainText("Selection · 4 papers");
+ await page.locator(".tl-bar-row").filter({hasText:"Prostate-Specific Antigen"}).click();
+ await expect(page).toHaveURL(/pair=M0026444/);
+ await page.getByRole("button",{name:"More common here"}).click();
+ await expect(page.locator(".tl-empty").first()).toContainText("Two nonempty groups");
+ await page.locator(".tm-shortcuts").getByRole("button",{name:"Network"}).click();
+ await expect(page.getByRole("heading",{name:"MeSH + AI network"})).toBeVisible();
+});

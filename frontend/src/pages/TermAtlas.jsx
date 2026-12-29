@@ -8,6 +8,9 @@ import {
   Search,
   RotateCcw,
   Network,
+  TrendingUp,
+  Layers3,
+  CalendarRange,
   BookOpen,
   RefreshCw,
   X,
@@ -18,7 +21,15 @@ import { allRows, checked } from "../lib/data";
 import { supabase } from "../lib/supabase";
 import { useRefreshingResource as useData } from "../lib/useRefreshingResource";
 import { ScientificRecord } from "../components/KnowledgeEvidence";
-import { analyze, makeAtlas, searchTerms, provenance, risingTerms, reviewOverrides } from "../lib/termAtlas";
+import {
+  analyze,
+  makeAtlas,
+  searchTerms,
+  provenance,
+  sourceGroups,
+  risingTerms,
+  reviewOverrides,
+} from "../lib/termAtlas";
 import { TopicPanel, Movers, Coverage } from "./TopicPanels";
 import { StudyHistory } from "./StudyHistory";
 import { Comparison } from "./ResultComparison";
@@ -151,8 +162,13 @@ function ReaderMap() {
       <div className="atlas-container">
         <header className="atlas-header">
           <div>
-            <span className="atlas-eyebrow">INSIGHTS</span>
             <h1>Research atlas</h1>
+            {atlas && (
+              <div className="tm-updated" aria-label="Index updates">
+                <span>MeSH {r.data?.date ? stamp(r.data.date) : "unavailable"}</span>
+                <span>AI {ai.data?.date ? stamp(ai.data.date) : "unavailable"}</span>
+              </div>
+            )}
           </div>
           <nav className="atlas-tabs" aria-label="Insights">
             <Link to="/insights" aria-current="page">
@@ -172,11 +188,53 @@ function ReaderMap() {
   );
 }
 
+const sourceKinds = [
+  ["mesh", "MeSH", "MeSH only"],
+  ["both", "Both indexes", "Both"],
+  ["ai", "AI", "AI only"],
+  ["split", "Combined", "Split pair"],
+];
+
+function SourceMix({ groups, peer, scoped, jump, tab }) {
+  const entries = sourceKinds.slice(0, peer ? 4 : 3);
+  return (
+    <div className="tm-origin" role="group" aria-label="Index overlap">
+      <span>{scoped ? "Matched by" : "Papers by index"}</span>
+      <div className="tm-stack" aria-hidden="true">
+        {entries.map(
+          ([key, name]) =>
+            groups[name].length > 0 && (
+              <i key={key} data-kind={key} style={{ flexGrow: groups[name].length }} />
+            ),
+        )}
+      </div>
+      <div className="tm-breakdown">
+        {entries.map(([key, name, label]) => (
+          <button
+            key={key}
+            disabled={!groups[name].length}
+            aria-pressed={tab === key}
+            onClick={() => jump(key)}
+            title={key === "split" ? "One term from each index" : "View matching papers"}
+          >
+            <i data-kind={key} />
+            {label}
+            <b>{num(groups[name].length)}</b>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function Workspace({ atlas, text, ai, reviews }) {
   const [clinical, setClinical] = useState(true);
   const [showNetwork, setShowNetwork] = useState(null);
   const networkPanel = useRef(null);
   const toolbar = useRef(null);
+  const topics = useRef(null);
+  const studies = useRef(null);
+  const timeline = useRef(null);
   const date = text.data?.date || ai.data?.date;
   const hasAI = !!ai.data;
   const [params, setParams] = useSearchParams();
@@ -198,6 +256,11 @@ function Workspace({ atlas, text, ai, reviews }) {
   const [search, setSearch] = useState("");
   const change = (fields) => {
     const next = new URLSearchParams(params);
+    if (
+      !("evidence" in fields) &&
+      (/^also-/.test(params.get("evidence")) || sourceKinds.some(([key]) => key === params.get("evidence")))
+    )
+      next.delete("evidence");
     if (["since", "until", "study"].some((k) => k in fields)) next.delete("group");
     for (const [k, v] of Object.entries(fields))
       if (v) next.set(k, v);
@@ -205,9 +268,11 @@ function Workspace({ atlas, text, ai, reviews }) {
     setSearch("");
     setParams(next);
   };
-  const select = (term, pair = null) => {
-    setShowNetwork(null);
-    if (toolbar.current?.getBoundingClientRect().top < 0) toolbar.current.scrollIntoView({ block: "start" });
+  const select = (term, pair = null, fromMap = false) => {
+    setShowNetwork(fromMap ? true : null);
+    if (fromMap) requestAnimationFrame(() => networkPanel.current?.scrollIntoView({ block: "start" }));
+    else if (toolbar.current?.getBoundingClientRect().top < 0)
+      toolbar.current.scrollIntoView({ block: "start" });
     change({
       term: term?.id,
       pair: pair?.id,
@@ -219,9 +284,9 @@ function Workspace({ atlas, text, ai, reviews }) {
     [atlas, scope],
   );
   const options = useMemo(() => (search.trim() ? searchTerms(all, search) : []), [all, search]);
-  const choose = (t) => {
-    if (focus && focus.id !== t.id) select(focus, t);
-    else select(t);
+  const choose = (t, fromMap = false) => {
+    if (focus && focus.id !== t.id) select(focus, t, fromMap);
+    else select(t, null, fromMap);
   };
   const key = [path, focus?.id, peer?.id, from, to, type].join("/");
   const network = showNetwork ?? (!focus || !!path);
@@ -241,7 +306,20 @@ function Workspace({ atlas, text, ai, reviews }) {
   );
   const evidence = useRef(null);
   const requested = params.get("evidence");
+  const groups = useMemo(
+    () => (hasAI && text.data ? sourceGroups(scope.matched, atlas, focus, peer, members) : null),
+    [hasAI, text.data, scope, atlas, focus, peer, members],
+  );
+  const third = peer && requested?.startsWith("also-") && atlas.byId.get(requested.slice(5));
+  const also = third && third !== focus && third !== peer ? third : null;
+  const origin = groups && sourceKinds.find(([key]) => key === requested && (key !== "split" || peer));
+  const extra = useMemo(() => {
+    if (also) return [requested, "Also " + also.name, scope.matched.filter((p) => p.ids.includes(also.i))];
+    if (origin) return [requested, origin[2], groups[origin[1]]];
+    return null;
+  }, [also, origin, requested, scope, groups]);
   const tab =
+    extra ||
     requested === "trials" ||
     (hasAI && ["indexed", "detailed", "results", "missing", "unindexed"].includes(requested))
       ? requested
@@ -261,7 +339,11 @@ function Workspace({ atlas, text, ai, reviews }) {
   const label = focus
     ? focus.name + (peer ? " × " + peer.name : "")
     : groupName || (scope.matched.length === atlas.papers.length ? "All papers" : "Filtered papers");
-  const openTopic = choose;
+  const openTopic = (t) => (peer ? jump("also-" + t.id) : choose(t));
+  const go = (ref) => {
+    if (ref === networkPanel) setShowNetwork(true);
+    requestAnimationFrame(() => ref.current?.scrollIntoView({ block: "start" }));
+  };
   return (
     <>
       <div className="tm-tools" ref={toolbar}>
@@ -418,42 +500,84 @@ function Workspace({ atlas, text, ai, reviews }) {
             Review evidence <ArrowDown size={13} />
           </button>
         </div>
-        <div className="tm-trend">
-          <span>
-            Publication year{" "}
-            <b>
-              {from}–{to}
-            </b>
-          </span>
-          <div className="tm-years">
-            {atlas.years.map(([y]) => {
-              const n = scope.years.get(y) || 0;
-              return (
-                <button
-                  key={y}
-                  disabled={!n}
-                  title={y + " · " + num(n) + " papers"}
-                  aria-label={y + " · " + num(n) + " papers"}
-                  onClick={() => change({ since: y, until: y })}
-                >
-                  <i style={{ height: (n ? Math.max(6, (100 * n) / maximum) : 0) + "%" }} />
-                </button>
-              );
-            })}
+        {groups ? (
+          <SourceMix {...{ groups, peer, jump, tab }} scoped={!!(focus || members)} />
+        ) : (
+          <div className="tm-trend">
+            <span>
+              Publication year{" "}
+              <b>
+                {from}–{to}
+              </b>
+            </span>
+            <div className="tm-years">
+              {atlas.years.map(([y]) => {
+                const n = scope.years.get(y) || 0;
+                return (
+                  <button
+                    key={y}
+                    disabled={!n}
+                    title={y + " · " + num(n) + " papers"}
+                    aria-label={y + " · " + num(n) + " papers"}
+                    onClick={() => change({ since: y, until: y })}
+                  >
+                    <i style={{ height: (n ? Math.max(6, (100 * n) / maximum) : 0) + "%" }} />
+                  </button>
+                );
+              })}
+            </div>
+            <small>
+              <span>{start}</span>
+              <span>{end}</span>
+            </small>
           </div>
-          <small>
-            <span>{start}</span>
-            <span>{end}</span>
-          </small>
-        </div>
+        )}
       </section>
-      {focus && (
+      <nav className="tm-shortcuts" aria-label="Explore selection">
+        <button onClick={() => go(networkPanel)} aria-expanded={network}>
+          <Network size={16} />
+          Network
+        </button>
+        <button disabled={!scope.matched.length} onClick={() => go(timeline)}>
+          <CalendarRange size={16} />
+          Timeline
+        </button>
+        <button onClick={() => go(topics)}>
+          <TrendingUp size={16} />
+          Topic trends
+        </button>
+        <button onClick={() => go(studies)}>
+          <Layers3 size={16} />
+          Study mix
+        </button>
+        <button onClick={() => jump("all")}>
+          <BookOpen size={16} />
+          Papers
+        </button>
+      </nav>
+      {network && (
+        <div ref={networkPanel} className="tl-net">
+          <div className="tl-network-heading">
+            <h2>{groups ? "MeSH + AI network" : "Concept network"}</h2>
+            <span>Open a ring to explore a group. Lines show papers that mention terms on both sides.</span>
+            <button className="tm-link" onClick={() => setShowNetwork(false)}>
+              Collapse <X size={14} />
+            </button>
+          </div>
+          <MapPanel
+            {...{ map, path, focus, peer, atlas, change, scope }}
+            choose={(t) => choose(t, true)}
+            select={(t, u) => select(t, u, true)}
+          />
+        </div>
+      )}
+      <div ref={timeline} className="tm-timeline">
         <StudyHistory
           key={"history:" + key}
           {...{ scope, filters, hasAI, designName, change, jump, inspect }}
         />
-      )}
-      <div className="tl-primary">
+      </div>
+      <div className="tl-primary" ref={topics}>
         <TopicPanel
           key={key}
           {...{ scope, filters, peer, focus, clinical, setClinical, openTopic, change, network, trend }}
@@ -465,26 +589,13 @@ function Workspace({ atlas, text, ai, reviews }) {
         />
         <Movers {...{ scope, trend, openTopic, clinical }} />
       </div>
-      {network && (
-        <div ref={networkPanel} className="tl-net">
-          <div className="tl-network-heading">
-            <h2>Concept network</h2>
-            <span>
-              Rings group related terms. A line counts papers shared by any members of the two endpoints.
-            </span>
-            <button className="tm-link" onClick={() => setShowNetwork(false)}>
-              Collapse <X size={14} />
-            </button>
-          </div>
-          <MapPanel {...{ map, path, focus, peer, choose, select, atlas, change, scope }} />
-        </div>
-      )}
-      <div className="tl-secondary">
+      <div className="tl-secondary" ref={studies}>
         <Coverage {...{ scope, type, change, hasAI, designName }} showResults={() => jump("results")} />
         <Ranked key={[path, focus?.id, from, to, type].join("/")} {...{ scope, focus, peer, choose }} />
       </div>
       <Evidence
         key={key}
+        extra={extra}
         requestedSelection={selection?.key === key ? selection : null}
         {...{ atlas, scope, focus, peer, members, tab, setTab, evidence, hasAI }}
       />
@@ -571,7 +682,19 @@ function Ranked({ scope, focus, peer, choose }) {
     </section>
   );
 }
-function Evidence({ requestedSelection, atlas, scope, focus, peer, members, tab, setTab, evidence, hasAI }) {
+function Evidence({
+  extra,
+  requestedSelection,
+  atlas,
+  scope,
+  focus,
+  peer,
+  members,
+  tab,
+  setTab,
+  evidence,
+  hasAI,
+}) {
   const [page, setPage] = useState(0);
   useEffect(() => setPage(0), [tab]);
   const [pinned, setPinned] = useState([]);
@@ -591,6 +714,7 @@ function Evidence({ requestedSelection, atlas, scope, focus, peer, members, tab,
     ["detailed", "Study details", hasAI ? scope.detailed : null],
     ["results", "Reported results", hasAI ? scope.results : null],
   ];
+  if (extra) tabs.push(extra);
   if (tab === "missing")
     tabs.push(["missing", "Details without results", scope.detailed.filter((p) => !p.resultCount)]);
   if (tab === "unindexed") tabs.push(["unindexed", "Outside AI index", scope.matched.filter((p) => !p.ai)]);
@@ -644,6 +768,17 @@ function Evidence({ requestedSelection, atlas, scope, focus, peer, members, tab,
           </button>
         ))}
       </div>
+      {extra && (
+        <p className="tm-scope-note">
+          {tab === "split"
+            ? "Each index supplied one term. Neither matched this pair on its own."
+            : tab.startsWith("also-")
+              ? "These papers contain all three selected terms."
+              : focus || members
+                ? "This filter shows which index matched the selection. AI indexed counts every paper processed by AI."
+                : "Index coverage counts documents, including those without a mapped term."}
+        </p>
+      )}
       <details>
         <summary>How papers are counted</summary>
         <p>

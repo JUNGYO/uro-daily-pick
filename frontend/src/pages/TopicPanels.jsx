@@ -9,7 +9,7 @@ import {
   Grid3X3,
   Network,
 } from "lucide-react";
-import { landscape, yearlyShares } from "../lib/termAtlas";
+import { distinctiveTopics, landscape, yearlyShares } from "../lib/termAtlas";
 
 const num = (n) => n.toLocaleString("en-US");
 const percent = (n) => (n > 0 && n < 0.1 ? "<0.1%" : n.toFixed(1) + "%");
@@ -106,8 +106,8 @@ export function Movers({ scope, trend, openTopic, clinical }) {
 
 function PeriodBars({ rows, trend, scope, openTopic }) {
   const denominator = trend?.n || [scope.matched.length];
-  const data = rows.map(({ n, t }) => {
-    const counts = trend ? trend.counts.map((bucket) => bucket[t.i]) : [n];
+  const data = rows.map(({ n, t, other }) => {
+    const counts = other !== undefined ? [other, n] : trend ? trend.counts.map((bucket) => bucket[t.i]) : [n];
     const shares = counts.map((v, i) => (100 * v) / denominator[i]);
     return { n, t, counts, shares, delta: shares[1] - shares[0] };
   });
@@ -150,9 +150,11 @@ function PeriodBars({ rows, trend, scope, openTopic }) {
         </button>
       ))}
       <small>
-        {trend
-          ? "Share of papers · paper count · change in percentage points"
-          : "Share of selected papers · paper count"}
+        {trend && !trend.counts
+          ? "Share · paper count · difference in percentage points"
+          : trend
+            ? "Share of papers · paper count · change in percentage points"
+            : "Share of selected papers · paper count"}
       </small>
     </div>
   );
@@ -171,15 +173,25 @@ export function TopicPanel({
   onNetwork,
 }) {
   const [page, setPage] = useState(0);
-  const [heat, setHeat] = useState(false);
+  const [chart, setChart] = useState("periods");
+  const heat = chart === "heat";
+  const compare = chart === "specific";
+  function switchChart(name) {
+    setChart(name);
+    setPage(0);
+    setHover(null);
+  }
   const [hover, setHover] = useState(null);
-  const { rows, periods, current, pages, total } = useMemo(
-    () => landscape(scope, filters, peer, clinical, page),
-    [scope, filters, peer, clinical, page],
+  const { rows, periods, current, pages, total, comparison } = useMemo(
+    () =>
+      compare
+        ? distinctiveTopics(scope, peer, clinical, page)
+        : landscape(scope, filters, peer, clinical, page),
+    [scope, filters, peer, clinical, page, compare],
   );
-  const max = Math.max(0, ...rows.flatMap((r) => r.counts.map((v, i) => v / (periods[i].n || 1))));
+  const max = heat && Math.max(0, ...rows.flatMap((r) => r.counts.map((v, i) => v / (periods[i].n || 1))));
   const desc = peer
-    ? "Select a row to replace the second term."
+    ? "Select a row to see papers with all three terms."
     : focus
       ? "Select a row to explore a pair."
       : "Select a row to explore a topic.";
@@ -214,22 +226,22 @@ export function TopicPanel({
         </div>
       </div>
       <div className="tl-chart-tabs">
-        <button
-          aria-pressed={!heat}
-          onClick={() => {
-            setHeat(false);
-            setHover(null);
-          }}
-        >
+        <button aria-pressed={chart === "periods"} onClick={() => switchChart("periods")}>
           {trend ? "Compare periods" : "Paper share"}
         </button>
-        <button aria-pressed={heat} onClick={() => setHeat(true)}>
+        {focus && (
+          <button aria-pressed={compare} onClick={() => switchChart("specific")}>
+            More common here
+          </button>
+        )}
+        <button aria-pressed={heat} onClick={() => switchChart("heat")}>
           Heatmap
         </button>
       </div>
       {heat && <p>Share of papers in each period · {num(scope.matched.length)} papers in selection</p>}
+      {compare && <p>Terms with the largest share differences · at least 3 matching papers</p>}
       {rows.length && !heat ? (
-        <PeriodBars {...{ rows, trend, scope, openTopic }} />
+        <PeriodBars {...{ rows, scope, openTopic }} trend={comparison || trend} />
       ) : rows.length ? (
         <div className="tl-matrix" style={{ "--cols": periods.length }}>
           <span className="tl-col">Topic · papers</span>
@@ -281,9 +293,13 @@ export function TopicPanel({
         </div>
       ) : (
         <p className="tl-empty">
-          {clinical
-            ? "No additional clinical topics. Switch to All terms to include other concepts."
-            : "No other topics in these papers."}
+          {compare
+            ? !comparison.n.every(Boolean)
+              ? "Two nonempty groups are needed. Widen the filters."
+              : "No topic meets the three-paper and higher-share criteria."
+            : clinical
+              ? "No additional clinical topics. Switch to All terms to include other concepts."
+              : "No other topics in these papers."}
         </p>
       )}
       <div className="tl-under">
@@ -322,11 +338,13 @@ export function TopicPanel({
         <details>
           <summary>About these topics</summary>
           <p>
-            Rows rank terms by distinct papers across the full selection. Compare periods uses up to six
-            completed calendar years. Clinical highlights MeSH diseases, drugs, biomarkers and procedures,
-            excluding common methods and broad descriptors. All terms includes unmatched AI labels. Both views
-            use every selected paper as the denominator. Topics overlap. A dash means no papers. Colors scale
-            to the highest share on this page. Recent years may be incomplete.
+            More common here compares the selection with other papers under the same year and design filters.
+            For pairs, the reference group has the first term without the second. Differences in mentions
+            cannot establish treatment effects. Other views rank by distinct papers across the selection.
+            Compare periods uses up to six completed calendar years. Clinical highlights MeSH diseases, drugs,
+            biomarkers and procedures, excluding common methods and broad descriptors. All terms includes
+            unmatched AI labels. Shares use all papers in each labeled group. Topics overlap. A dash means no
+            papers. Colors scale to the highest share on this page. Recent years may be incomplete.
           </p>
         </details>
       </div>
