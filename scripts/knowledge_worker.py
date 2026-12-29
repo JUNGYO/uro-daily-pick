@@ -1,4 +1,5 @@
 """Restartable corpus extraction and publication using the existing Spark service."""
+from collections import Counter
 import argparse
 import hashlib
 import json
@@ -18,7 +19,33 @@ def scientific_fragment(value, blocks):
     if not isinstance(value, dict) or set(value) != {'concepts','findings','science'}:
         raise ValueError('Missing scientific extraction')
     core = accepted_fragment({k:value[k] for k in ('concepts','findings')}, blocks)
-    core['science'], core['science_rejected'] = scientific.accepted(value['science'], blocks)
+    reasons = Counter()
+    core['science'], core['science_rejected'] = scientific.accepted(value['science'], blocks, reasons)
+    core['science_reasons'] = dict(reasons)
+    return core
+
+
+def ask_with_results(system, content, contract, validate, state, deadline, *, cache_directory):
+    """One optional, results-only retry. Never discard core work on a failed retry."""
+    core = ask(system, content, contract, validate, state, deadline, cache_directory=cache_directory)
+    errors = [k for k in core.get('science_reasons', {}) if k.startswith('results:')]
+    if not errors or core['science']['results'] or (deadline and deadline-time.monotonic() < 60):
+        return core
+    retry = dict(contract['properties']['science'])
+    retry['properties'] = {**retry['properties'], 'facts':{'type':'array','maxItems':0,'items':retry['properties']['facts']['items']}}
+    hint = ("Extract only this study's own numerical results from Results or Findings. "
+            "Return empty facts. Do not quote cited papers. Use only exact source spans. "
+            "The prior extraction failed these checks: " + ', '.join(errors[:3]))
+    try:
+        with literature_inference_scope(state):
+            raw = chat(scientific.PROMPT + hint, content, retry, deadline=deadline)
+        item = json.loads(raw)
+        reviewed = validate({'concepts':[], 'findings':[], 'science':item})
+        core['science']['results'] = reviewed['science']['results']
+        core['science_retry'] = {'accepted':len(reviewed['science']['results']),
+                                 'reasons':reviewed['science_reasons']}
+    except (ValueError, TypeError, RuntimeError, OSError, SummaryBudgetExpired, KeyError):
+        core['science_retry'] = {'deferred':True}
     return core
 
 
@@ -116,6 +143,12 @@ def extract_step(store, state, deadline):
     # cannot permanently starve the historical corpus.
     turn = store.meta("turn", 0)
     order = "updated_at,pmid" if turn % 2 else "json_extract(paper,'$.pub_date') DESC,pmid"
+    # Reserve one turn in four for comparative studies, while still completing
+    # checkpoints first and retaining both recent and oldest-waiting turns.
+    if turn % 4 == 2:
+        order = ("CASE WHEN json_extract(paper,'$.study_type') IN ('rct','meta_analysis') THEN 0 "
+                 "WHEN json_extract(paper,'$.study_type') IN ('prospective','retrospective') THEN 1 "
+                 "ELSE 2 END," + order)
     # New catalog pages arrive during inference. Finish a current-revision
     # checkpoint before starting yet another paper; otherwise the recent lane
     # continually leaves partially processed papers behind as discovery advances.
@@ -144,7 +177,7 @@ def extract_step(store, state, deadline):
                 continue
             contract = concept_schema(blocks)
             contract['required'].append('science'); contract['properties']['science'] = scientific.schema(blocks)
-            value = ask(PROMPT + scientific.PROMPT, encode({"title": paper["title"], "source": numbered_source(blocks)}),
+            value = ask_with_results(PROMPT + scientific.PROMPT, encode({"title": paper["title"], "source": numbered_source(blocks)}),
                 contract, lambda x: scientific_fragment(x, block_map), state, deadline, cache_directory=store.directory/'candidates')
             with store.db:
                 store.db.execute("INSERT OR REPLACE INTO fragments VALUES (?,?,?,?)", (row["pmid"], row["fingerprint"], ordinal, encode(value)))
@@ -252,6 +285,17 @@ def sync_step(store, service, deadline):
         if deadline is not None and time.monotonic()+1 >= deadline:
             break
         payload = json.loads(row["payload"])
+        if row['kind'] == 'bibliography' and isinstance(payload.get('references'),list):
+            refs = scientific.valid_references(payload['references'])
+            if refs != payload['references']:
+                # Only replace the precise pending revision that failed. Never
+                # mutate a publication in place under an already issued digest.
+                with store.db:
+                    store.db.execute("BEGIN IMMEDIATE")
+                    if store.db.execute("SELECT 1 FROM publications WHERE kind=? AND id=? AND revision=? AND pending=1",
+                                        (row['kind'],row['id'],row['revision'])).fetchone():
+                        store.stage('bibliography', row['id'], {**payload,'references':refs})
+                continue
         try:
             args = {"p_worker_id": service.config["id"], "p_token": service.token,
                 "p_revision": row["revision"], "p_payload": payload}

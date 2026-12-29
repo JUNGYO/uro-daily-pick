@@ -225,13 +225,18 @@ class KnowledgeStore:
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (key, encode(value)))
 
-    def observe(self, paper, document):
+    @staticmethod
+    def source_identity(paper, document):
         from local_summary import MODEL
         pmid, body = str(paper["pmid"]), document["content_text"]
         content_hash = hashlib.sha256(body.encode()).hexdigest()
         if not re.fullmatch(r"[0-9]{1,12}", pmid) or document["content_hash"] != content_hash:
             raise ValueError("Invalid original identity/hash")
         fp = digest([VERSION, EXTRACTION_VERSION, MODEL, content_hash, paper["title"], paper.get("integrity_status", "current"), paper.get('related_notices',[])])
+        return pmid, fp, content_hash
+
+    def observe(self, paper, document):
+        pmid, fp, content_hash = self.source_identity(paper, document)
         previous = self.db.execute("SELECT * FROM sources WHERE pmid=?", (pmid,)).fetchone()
         if previous and previous['fingerprint'] == fp:
             # Refresh bibliographic edits independently of expensive model extraction.

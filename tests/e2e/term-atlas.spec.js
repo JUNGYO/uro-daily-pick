@@ -84,3 +84,14 @@ test("landscape drilldown, network, result comparison and source links", async({
  await map.getByRole("button",{name:"Explore full network"}).click();
  await expect(page.locator(".tm-graph")).toContainText("15 concepts");
 });
+
+test("topic timeline distinguishes results from unindexed papers",async({page})=>{
+ await page.goto("/uro-daily-pick/insights?term=M0017834");
+ const history=page.getByRole("region",{name:"Study timeline"});
+ await expect(history).toBeVisible();
+ await history.getByRole("button",{name:"With results",exact:true}).click();
+ await expect(history.locator(".th-bars button:enabled").first()).toBeVisible();
+ await history.locator(".th-bars button:enabled").first().click();
+ await expect(page).toHaveURL(/evidence=results/);
+ await expect(page.locator('.tm-compare button[aria-pressed=true]')).toContainText("Reported results");
+});

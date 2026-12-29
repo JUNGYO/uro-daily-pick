@@ -178,6 +178,10 @@ export function ScientificRecord({ pmid }) {
                           {v.ci_level}% CI {v.ci_low}–{v.ci_high}
                         </span>
                       )}
+                      {v.p_value && <span>p {v.p_value}</span>}
+                      {v.origin && (
+                        <span>{v.origin === "results_table" ? "Results table" : "Results passage"}</span>
+                      )}
                     </p>
                     <dl>
                       <div>
