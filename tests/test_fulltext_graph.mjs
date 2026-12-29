@@ -63,6 +63,7 @@ try {
   const index = {terms:[['Example','M0000001','C']],docs:[['910001','2026','rct',[0]]]};
   const publish = (payload, token='z'.repeat(48), at='2020-01-02') =>
     scalar('SELECT public.publish_term_atlas($1,$2,$3,$4) v',[owner,token,at,payload]);
+  await assert.rejects(scalar('SELECT public.reader_evidence_review() v'), /permission denied/);
   await assert.rejects(scalar('SELECT public.reader_term_atlas() v'), /permission denied/);
   await assert.rejects(scalar('SELECT public.reader_term_analysis() v'), /permission denied/);
   await assert.rejects(publish(index,'invalid'), /Worker authentication/);
@@ -84,6 +85,13 @@ try {
       (2,repeat('x',64),repeat('b',64),'{"results":[{}]}'),
       (3,repeat('a',64),repeat('b',64),'{"results":[]}');
     SET ROLE authenticated;`);
+  const review = await scalar('SELECT public.reader_evidence_review() v');
+  assert.equal(review.index.docs.length,154);
+  assert.equal(JSON.stringify(review).includes("excluded"),false);
+  assert.deepEqual(review.index.docs.find(d=>d[0]==='910001').slice(1),['other',[],[{},{}]]);
+  assert.equal(review.index.docs.find(d=>d[0]==='910002')[3],null);
+  assert.deepEqual(review.index.docs.find(d=>d[0]==='910003')[3],[]);
+  assert.equal((await scalar('SELECT public.reader_evidence_review($1) v',[review.revision])).index,null);
   const membership = await scalar('SELECT public.reader_atlas_memberships() v');
   assert.equal(membership.index.docs.length,154);
   assert.deepEqual(membership.index.docs.find(d=>d[0]==='910001').slice(3),[true,2]);

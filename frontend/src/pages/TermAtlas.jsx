@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import {
   ArrowDown,
+  Scale,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
@@ -31,6 +32,8 @@ import {
   reviewOverrides,
 } from "../lib/termAtlas";
 import { TopicPanel, Movers, Coverage } from "./TopicPanels";
+import { EvidenceReview } from "./EvidenceReview";
+import { reviewIndex } from "../lib/evidenceReview";
 import { StudyHistory } from "./StudyHistory";
 import { Comparison } from "./ResultComparison";
 import { useTermMap, MapPanel } from "./TermMap";
@@ -122,6 +125,7 @@ function useIndex(name, interval) {
 function ReaderMap() {
   const r = useIndex("reader_term_atlas", 300000);
   const ai = useIndex("reader_atlas_memberships", 120000);
+  const review = useIndex("reader_evidence_review", 180000);
   const textIndex = r.data?.index,
     aiIndex = ai.data?.index;
   // Fetch only conflicting review tags, in parallel with both indexes.
@@ -182,7 +186,7 @@ function ReaderMap() {
         <Notice resource={r} label="MeSH index" />
         <Notice resource={ai} label="AI index" />
         {(reviews.error || reviews.refreshError) && <Notice resource={reviews} label="Review cross-check" />}
-        {atlas && <Workspace atlas={atlas} text={r} ai={ai} reviews={reviews} />}
+        {atlas && <Workspace atlas={atlas} text={r} ai={ai} reviews={reviews} review={review} />}
       </div>
     </div>
   );
@@ -227,7 +231,13 @@ function SourceMix({ groups, peer, scoped, jump, tab }) {
   );
 }
 
-function Workspace({ atlas, text, ai, reviews }) {
+function Workspace({ atlas, text, ai, reviews, review }) {
+  const assessment = useRef(null);
+  const reviewData = useMemo(
+    () => (review.data ? reviewIndex(review.data.index) : null),
+    [review.data?.index],
+  );
+  const [subset, setSubset] = useState(null);
   const [clinical, setClinical] = useState(true);
   const [showNetwork, setShowNetwork] = useState(null);
   const networkPanel = useRef(null);
@@ -313,11 +323,14 @@ function Workspace({ atlas, text, ai, reviews }) {
   const third = peer && requested?.startsWith("also-") && atlas.byId.get(requested.slice(5));
   const also = third && third !== focus && third !== peer ? third : null;
   const origin = groups && sourceKinds.find(([key]) => key === requested && (key !== "split" || peer));
+  const subsetIds = useMemo(() => new Set(subset?.ids), [subset]);
   const extra = useMemo(() => {
+    if (requested === "review" && subset?.key === key && subset.atlas === atlas && subset.byId === reviewData)
+      return ["review", subset.label, scope.matched.filter((p) => subsetIds.has(p.pmid))];
     if (also) return [requested, "Also " + also.name, scope.matched.filter((p) => p.ids.includes(also.i))];
     if (origin) return [requested, origin[2], groups[origin[1]]];
     return null;
-  }, [also, origin, requested, scope, groups]);
+  }, [also, origin, requested, scope, groups, subset, key, atlas, reviewData, subsetIds]);
   const tab =
     extra ||
     requested === "trials" ||
@@ -325,8 +338,8 @@ function Workspace({ atlas, text, ai, reviews }) {
       ? requested
       : "all";
   const [selection, setSelection] = useState(null);
-  const inspect = (ids) => {
-    setSelection({ key, ids });
+  const inspect = (ids, outcomes = {}) => {
+    setSelection({ key, ids, outcomes });
     jump("results");
   };
   const setTab = (name) => change({ evidence: name === "all" ? null : name });
@@ -339,6 +352,10 @@ function Workspace({ atlas, text, ai, reviews }) {
   const label = focus
     ? focus.name + (peer ? " × " + peer.name : "")
     : groupName || (scope.matched.length === atlas.papers.length ? "All papers" : "Filtered papers");
+  const showSubset = (label, papers) => {
+    setSubset({ key, atlas, byId: reviewData, label, ids: papers.map((p) => p.pmid) });
+    jump("review");
+  };
   const openTopic = (t) => (peer ? jump("also-" + t.id) : choose(t));
   const go = (ref) => {
     if (ref === networkPanel) setShowNetwork(true);
@@ -542,6 +559,9 @@ function Workspace({ atlas, text, ai, reviews }) {
           <CalendarRange size={16} />
           Timeline
         </button>
+        <button onClick={() => go(assessment)}>
+          <Scale size={16} /> Review
+        </button>
         <button onClick={() => go(topics)}>
           <TrendingUp size={16} />
           Topic trends
@@ -575,6 +595,15 @@ function Workspace({ atlas, text, ai, reviews }) {
         <StudyHistory
           key={"history:" + key}
           {...{ scope, filters, hasAI, designName, change, jump, inspect }}
+        />
+      </div>
+      <div ref={assessment} style={{ scrollMarginTop: 12 }}>
+        <EvidenceReview
+          key={key}
+          {...{ scope, peer, type, hasAI, inspect }}
+          resource={review}
+          byId={reviewData}
+          open={showSubset}
         />
       </div>
       <div className="tl-primary" ref={topics}>
@@ -611,6 +640,7 @@ function Workspace({ atlas, text, ai, reviews }) {
             text.reload();
             ai.reload();
             reviews.reload();
+            review.reload();
           }}
         >
           <RefreshCw size={14} />
@@ -770,13 +800,15 @@ function Evidence({
       </div>
       {extra && (
         <p className="tm-scope-note">
-          {tab === "split"
-            ? "Each index supplied one term. Neither matched this pair on its own."
-            : tab.startsWith("also-")
-              ? "These papers contain all three selected terms."
-              : focus || members
-                ? "This filter shows which index matched the selection. AI indexed counts every paper processed by AI."
-                : "Index coverage counts documents, including those without a mapped term."}
+          {tab === "review"
+            ? "Evidence review subset. Select All papers to clear this filter."
+            : tab === "split"
+              ? "Each index supplied one term. Neither matched this pair on its own."
+              : tab.startsWith("also-")
+                ? "These papers contain all three selected terms."
+                : focus || members
+                  ? "This filter shows which index matched the selection. AI indexed counts every paper processed by AI."
+                  : "Index coverage counts documents, including those without a mapped term."}
         </p>
       )}
       <details>
@@ -796,6 +828,7 @@ function Evidence({
       </details>
       {hasAI && scope.results.length > 0 && (tab === "results" || selected.length > 0) && (
         <Comparison
+          initialOutcomes={requestedSelection?.outcomes}
           chooseFirst={setPinned}
           ids={selected}
           toggle={toggle}

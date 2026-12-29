@@ -31,6 +31,12 @@ const nodes = [
 ];
 let liveAtlasCalls = 0;
 export function knowledgeRpc(name, args, scenario, papers) {
+  if(name === "reader_evidence_review") {
+    return {data:{revision:"review",index:args.p_known?null:{docs:[
+      ["12345670","trial",["sample_size","design"],[{id:"result",outcome:"recurrence",measure:"HR",estimate:"0.70",ci_level:"95",ci_low:"0.50",ci_high:"0.90",adjustment:"adjusted",population:"195 men",timepoint:"12 months"}]],
+      ["12345671","other",[],null],["12345679","synthesis",[],[]]
+    ]}},error:null};
+  }
   if (name === "reader_term_atlas") {
     const terms = [
       ["Prostate Cancer","M0017834","C"],["Prostate-Specific Antigen","M0026444","D"],
