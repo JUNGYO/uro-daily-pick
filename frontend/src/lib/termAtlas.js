@@ -18,7 +18,7 @@ const synonyms = {
 const norm = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 // Join the two indexes before filtering or projecting. A local AI ID stays
 // distinct even if its label happens to match a MeSH term.
-export function makeAtlas({ terms, docs }, ai = null) {
+export function makeAtlas({ terms, docs }, ai = null, corrections = new Map()) {
   const vocabulary = [],
     byId = new Map(),
     byPaper = new Map();
@@ -73,6 +73,7 @@ export function makeAtlas({ terms, docs }, ai = null) {
   let tagged = 0;
   const papers = [...byPaper.values()].sort((a, b) => b.year - a.year);
   for (const p of papers) {
+    if (p.design === "rct" && corrections.has(p.pmid)) p.design = corrections.get(p.pmid);
     years.set(p.year, 1 + (years.get(p.year) || 0));
     designs.add(p.design);
     if (p.ids.length) tagged++;
@@ -103,6 +104,7 @@ export function inScope({ year, design }, { from, to, type }) {
 export function analyze(atlas, filters, focus, peer, members) {
   const counts = new Uint32Array(atlas.vocabulary.length);
   const paired = new Uint32Array(counts.length);
+  const selected = peer ? new Uint32Array(counts.length) : paired;
   const years = new Map(),
     designs = new Map(),
     rows = [],
@@ -120,6 +122,7 @@ export function analyze(atlas, filters, focus, peer, members) {
     rows.push(p);
     if (peer && !p.ids.includes(peer.i)) continue;
     matched.push(p);
+    if (peer) for (const i of p.ids) selected[i]++;
     designs.set(p.design, 1 + (designs.get(p.design) || 0));
     years.set(p.year, 1 + (years.get(p.year) || 0));
   }
@@ -134,6 +137,7 @@ export function analyze(atlas, filters, focus, peer, members) {
     .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
   return {
     ranked,
+    selected,
     counts,
     rows,
     matched,
@@ -157,9 +161,75 @@ export function searchTerms(terms, query) {
   return buckets.flat();
 }
 
-// Share of the selected papers, over two equal, completed calendar windows.
-// Require an observed denominator in every year and leave missing periods blank.
-export function risingTerms(atlas, scope, filters, focus, peer, members, currentYear) {
+// Review metadata can correct an RCT inferred from descriptions of cited trials.
+// Preserve an explicit randomized publication type in ambiguous dual records.
+export function reviewOverrides(papers) {
+  const overrides = new Map();
+  for (const { pmid, publication_types: types, mesh_terms: mesh } of papers) {
+    if (!Array.isArray(types) || types.includes("Randomized Controlled Trial")) continue;
+    if (Array.isArray(mesh) && mesh.some((s) => String(s).toLowerCase() === "randomized controlled trial"))
+      continue;
+    if (types.includes("Meta-Analysis")) overrides.set(pmid, "meta_analysis");
+    else if (types.includes("Systematic Review") || types.includes("Review")) overrides.set(pmid, "review");
+  }
+  return overrides;
+}
+
+// Limit the highlighted rows, never the searchable graph or the paper denominator.
+// C, D and E include diseases, drugs, biomarkers, diagnostics and procedures.
+// Statistics and broad descriptors are still accessible under "All terms".
+const methods = new Set([
+  "techniques",
+  "sample size",
+  "sensitivity",
+  "specificity",
+  "body mass index",
+  "measures",
+  "risk factors",
+  "treatment outcome",
+  "incidence",
+  "prevalence",
+  "in vitro",
+  "staining",
+  "control groups",
+  "logistic regression",
+  "prospective studies",
+  "medical records",
+  "questionnaires",
+  "retrospective studies",
+  "survival analysis",
+  "follow-up studies",
+  "statistical significance",
+  "confidence intervals",
+  "case-control studies",
+  "cohort studies",
+  "research design",
+  "proteins",
+  "diagnostic techniques and procedures",
+  "diagnosis",
+  "therapy",
+  "therapeutics",
+  "surgery",
+  "biomarkers",
+  "methods",
+  "data collection",
+  "prognosis",
+  "survival rate",
+  "disease progression",
+  "neoplasms",
+  "complications",
+  "patient selection",
+  "recurrence",
+  "risk assessment",
+  "risk",
+  "mortality",
+  "time factors",
+]);
+export const isTopic = (t) => /[CDE]/.test(t.roots || "") && !methods.has(t.name.toLowerCase());
+
+// Compare the same number of completed years on both sides, always with the
+// current topic selection and design filters applied to denominators.
+export function risingTerms(atlas, scope, filters, focus, peer, members, currentYear, clinical = true) {
   const end = Math.min(currentYear - 1, filters.to);
   const span = Math.min(3, Math.floor((end - filters.from + 1) / 2));
   if (span < 1) return null;
@@ -173,15 +243,77 @@ export function risingTerms(atlas, scope, filters, focus, peer, members, current
     n[period]++;
     for (const i of p.ids) counts[period][i]++;
   }
-  const terms = [];
+  const terms = [],
+    falling = [];
   for (const t of atlas.vocabulary) {
-    if (t === focus || t === peer || (!focus && members && !members.has(t.id))) continue;
+    if (t === focus || t === peer || (!focus && members && !members.has(t.id)) || (clinical && !isTopic(t)))
+      continue;
     const prev = counts[0][t.i],
       now = counts[1][t.i],
       delta = 100 * (now / n[1] - prev / n[0]);
     if (now >= 3 && delta >= 0.01) terms.push({ t, prev, now, delta });
+    if (prev >= 3 && delta <= -0.01) falling.push({ t, prev, now, delta });
   }
   terms.sort((a, b) => b.delta - a.delta || b.now - a.now || a.t.name.localeCompare(b.t.name));
+  falling.sort((a, b) => a.delta - b.delta || b.prev - a.prev || a.t.name.localeCompare(b.t.name));
   const range = (y) => (span === 1 ? String(y) : y + "–" + (y + span - 1));
-  return { terms: terms.slice(0, 4), n, earlier: range(start), later: range(start + span) };
+  return {
+    terms: terms.slice(0, 5),
+    falling: falling.slice(0, 5),
+    counts,
+    n,
+    earlier: range(start),
+    later: range(start + span),
+    start,
+    end,
+  };
+}
+
+// Split a range into contiguous periods. Every cell counts distinct papers.
+// Periods with no indexed papers have no estimable share, including gaps.
+export function landscape(scope, filters, peer, clinical, page = 0, size = 7) {
+  const { from, to } = filters;
+  const width = Math.ceil((to - from + 1) / 6);
+  const periods = [];
+  for (let year = from; year <= to; year += width)
+    periods.push({ from: year, to: Math.min(year + width - 1, to), n: 0 });
+  const topics = scope.ranked.filter(
+    (t) => t.id !== peer?.id && scope.selected[t.i] && (!clinical || isTopic(t)),
+  );
+  if (peer) topics.sort((a, b) => scope.selected[b.i] - scope.selected[a.i] || a.name.localeCompare(b.name));
+  const pages = Math.ceil(topics.length / size);
+  const current = Math.max(0, Math.min(page, pages - 1));
+  const rows = topics
+    .slice(current * size, (current + 1) * size)
+    .map((t) => ({ t, n: scope.selected[t.i], counts: periods.map(() => 0) }));
+  const index = new Map(rows.map((r) => [r.t.i, r]));
+  for (const p of scope.matched) {
+    const period = Math.floor((p.year - from) / width);
+    periods[period].n++;
+    for (const i of p.ids) {
+      const row = index.get(i);
+      if (row) row.counts[period]++;
+    }
+  }
+  return { periods, rows, pages, current, total: topics.length };
+}
+
+export function yearlyShares(scope, trend) {
+  if (!trend) return [];
+  const series = [...trend.terms, ...trend.falling].map((row) => ({
+    ...row,
+    values: Array(trend.end - trend.start + 1).fill(0),
+  }));
+  const byId = new Map(series.map((row) => [row.t.i, row]));
+  for (const p of scope.matched) {
+    if (p.year < trend.start || p.year > trend.end) continue;
+    for (const i of p.ids) {
+      const row = byId.get(i);
+      if (row) row.values[p.year - trend.start]++;
+    }
+  }
+  return series.map((row) => ({
+    ...row,
+    values: row.values.map((n, i) => (100 * n) / scope.years.get(trend.start + i)),
+  }));
 }

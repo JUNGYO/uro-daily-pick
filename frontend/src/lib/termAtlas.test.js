@@ -117,3 +117,72 @@ it("uses the union of a community's papers and retains its visible terms", () =>
   expect(s.matched).toHaveLength(4);
   expect(s.ranked).toHaveLength(2);
 });
+
+import { landscape, reviewOverrides, yearlyShares } from "./termAtlas";
+it("uses the joint selection for every time cell and keeps low-frequency and generic terms searchable", () => {
+  const data = makeAtlas({
+    terms: [
+      ["Prostate Cancer", "M0017834", "C"],
+      ["PSA", "M0026444", "D"],
+      ["Sample Size", "M0000003", "EN"],
+      ["Gleason Score", "M0000004", "E"],
+    ],
+    docs: [
+      ["1", 2022, "rct", [0, 1, 2, 3, 3]],
+      ["2", 2022, "rct", [0, 1, 2]],
+      ["3", 2022, "rct", [0, 3]],
+      ["4", 2024, "rct", [0, 1, 2]],
+    ],
+  });
+  const [first, second] = data.vocabulary;
+  const s = analyze(data, f, first, second);
+  const grid = landscape(s, { from: 2022, to: 2024 }, second, true);
+  expect(grid.periods.map((b) => b.n)).toEqual([2, 0, 1]);
+  expect(grid.rows.map((r) => r.n)).toEqual([1]);
+  expect(grid.rows[0].counts).toEqual([1, 0, 0]);
+  expect(landscape(s, f, second, false).total).toBe(2);
+  expect(searchTerms(s.ranked, "Sample size")[0].n).toBe(3);
+});
+it("separates a decline in share from paper volume and excludes incomplete calendar years", () => {
+  const data = makeAtlas({
+    terms: [
+      ["PSA", "M0026444", "D"],
+      ["Techniques", "M1111111", "E"],
+    ],
+    docs: Array.from({ length: 15 }, (_, i) => [
+      String(i),
+      i < 4 ? 2024 : i < 12 ? 2025 : 2026,
+      "rct",
+      i < 4 ? [0] : i < 8 ? [0, 1] : [1],
+    ]),
+  });
+  const s = analyze(data, f);
+  const trend = risingTerms(data, s, { ...f, from: 2024 }, null, null, null, 2026);
+  expect(trend.terms).toHaveLength(0);
+  expect(trend.falling[0].delta).toBe(-50);
+  expect(yearlyShares(s, trend)[0].values).toEqual([100, 50]);
+});
+it("reconciles review metadata before counting and filtering, retaining explicit trial labels", () => {
+  const fixes = reviewOverrides([
+    { pmid: "1", publication_types: ["Journal Article", "Review"] },
+    { pmid: "2", publication_types: ["Randomized Controlled Trial", "Review"] },
+    { pmid: "3", publication_types: ["Meta-Analysis"] },
+    { pmid: "4", publication_types: ["Meta-Analysis"], mesh_terms: ["Randomized Controlled Trial"] },
+  ]);
+  const data = makeAtlas(
+    {
+      terms: [],
+      docs: [
+        ["1", 2026, "rct", []],
+        ["2", 2026, "rct", []],
+        ["3", 2026, "rct", []],
+        ["4", 2026, "rct", []],
+      ],
+    },
+    { docs: [["1", 2026, "rct", true, 1]] },
+    fixes,
+  );
+  expect(analyze(data, { ...f, type: "rct" }).matched.map((p) => p.pmid)).toEqual(["2", "4"]);
+  expect(analyze(data, { ...f, type: "review" }).results.map((p) => p.pmid)).toEqual(["1"]);
+  expect(analyze(data, { ...f, type: "meta_analysis" }).matched.map((p) => p.pmid)).toEqual(["3"]);
+});

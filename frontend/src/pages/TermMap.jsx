@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import ConceptAtlas from "../components/ConceptAtlas";
 import { termCommunityTree } from "../lib/conceptCommunities";
-import { inScope } from "../lib/termAtlas";
+import { inScope, isTopic } from "../lib/termAtlas";
 
 // Share a single projection across searches and selections. Only changes in
 // the paper universe require a new partition.
@@ -16,7 +16,13 @@ export function useTermMap(atlas, filters, date) {
     setResult(null);
     const prepare = async () => {
       const papers = atlas.papers.filter((p) => inScope(p, filters));
-      const index = atlas.vocabulary.map((t) => ({ id: t.id, label: t.name, paper_ids: [], kind: "term" }));
+      const index = atlas.vocabulary.map((t) => ({
+        id: t.id,
+        label: t.name,
+        paper_ids: [],
+        kind: "term",
+        clinical: isTopic(t),
+      }));
       for (const { pmid, ids } of papers) for (const i of ids) index[i].paper_ids.push(pmid);
       const nodes = index.filter((t) => t.paper_ids.length).sort((a, b) => a.id.localeCompare(b.id));
       const positions = new Map(nodes.map((n, i) => [n.id, i]));

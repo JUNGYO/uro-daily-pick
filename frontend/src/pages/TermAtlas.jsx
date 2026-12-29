@@ -2,8 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import {
   ArrowDown,
-  TrendingUp,
-  Layers3,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
@@ -16,14 +14,17 @@ import {
 } from "lucide-react";
 import { useAuth } from "../lib/auth";
 import { rpc } from "../lib/workspace";
-import { checked } from "../lib/data";
+import { allRows, checked } from "../lib/data";
 import { supabase } from "../lib/supabase";
 import { useRefreshingResource as useData } from "../lib/useRefreshingResource";
 import { ScientificRecord } from "../components/KnowledgeEvidence";
-import { analyze, makeAtlas, searchTerms, provenance, risingTerms } from "../lib/termAtlas";
+import { analyze, makeAtlas, searchTerms, provenance, risingTerms, reviewOverrides } from "../lib/termAtlas";
+import { TopicPanel, Movers, Coverage } from "./TopicPanels";
+import { Comparison } from "./ResultComparison";
 import { useTermMap, MapPanel } from "./TermMap";
 import "../knowledge.css";
 import "./termAtlas.css";
+import "./topicPanels.css";
 
 const num = (n) => n.toLocaleString("en-US");
 const stamp = (value) =>
@@ -111,11 +112,29 @@ function ReaderMap() {
   const ai = useIndex("reader_atlas_memberships", 120000);
   const textIndex = r.data?.index,
     aiIndex = ai.data?.index;
+  // Fetch only conflicting review tags, in parallel with both indexes.
+  const reviews = useData(
+    async () => {
+      const rows = await allRows(() =>
+        supabase
+          .from("papers")
+          .select("pmid,publication_types,mesh_terms")
+          .eq("study_type", "rct")
+          .or(
+            'publication_types.cs.["Review"],publication_types.cs.["Systematic Review"],publication_types.cs.["Meta-Analysis"]',
+          )
+          .order("pmid"),
+      );
+      return reviewOverrides(rows);
+    },
+    [],
+    900000,
+  );
   const atlas = useMemo(() => {
     if (!textIndex && !aiIndex?.docs.length) return null;
     if ((!textIndex && !r.error) || (!aiIndex && !ai.error)) return null;
-    return makeAtlas(textIndex || { terms: [], docs: [] }, aiIndex);
-  }, [textIndex, aiIndex, r.error, ai.error]);
+    return makeAtlas(textIndex || { terms: [], docs: [] }, aiIndex, reviews.data || undefined);
+  }, [textIndex, aiIndex, r.error, ai.error, reviews.data]);
   return (
     <div className="atlas-page tm h-full overflow-y-auto" lang="en">
       <div className="atlas-container">
@@ -135,13 +154,18 @@ function ReaderMap() {
         </header>
         <Notice resource={r} label="MeSH index" />
         <Notice resource={ai} label="AI index" />
-        {atlas && <Workspace atlas={atlas} text={r} ai={ai} />}
+        {(reviews.error || reviews.refreshError) && <Notice resource={reviews} label="Review cross-check" />}
+        {atlas && <Workspace atlas={atlas} text={r} ai={ai} reviews={reviews} />}
       </div>
     </div>
   );
 }
 
-function Workspace({ atlas, text, ai }) {
+function Workspace({ atlas, text, ai, reviews }) {
+  const [clinical, setClinical] = useState(true);
+  const [showNetwork, setShowNetwork] = useState(null);
+  const networkPanel = useRef(null);
+  const toolbar = useRef(null);
   const date = text.data?.date || ai.data?.date;
   const hasAI = !!ai.data;
   const [params, setParams] = useSearchParams();
@@ -170,12 +194,15 @@ function Workspace({ atlas, text, ai }) {
     setSearch("");
     setParams(next);
   };
-  const select = (term, pair = null) =>
+  const select = (term, pair = null) => {
+    setShowNetwork(null);
+    if (toolbar.current?.getBoundingClientRect().top < 0) toolbar.current.scrollIntoView({ block: "start" });
     change({
       term: term?.id,
       pair: pair?.id,
       group: members && term && members.has(term.id) && (!pair || members.has(pair.id)) ? path : null,
     });
+  };
   const all = useMemo(
     () => atlas.vocabulary.map((t) => ({ ...t, n: scope.counts[t.i] })).sort((a, b) => b.n - a.n),
     [atlas, scope],
@@ -186,6 +213,7 @@ function Workspace({ atlas, text, ai }) {
     else select(t);
   };
   const key = [path, focus?.id, peer?.id, from, to, type].join("/");
+  const network = showNetwork ?? (!focus || !!path);
   const trend = useMemo(
     () =>
       risingTerms(
@@ -196,8 +224,9 @@ function Workspace({ atlas, text, ai }) {
         peer,
         members,
         Number(new Date().toLocaleDateString("en-US", { timeZone: "Asia/Seoul", year: "numeric" })),
+        clinical,
       ),
-    [atlas, scope, filters, focus, peer, members],
+    [atlas, scope, filters, focus, peer, members, clinical],
   );
   const evidence = useRef(null);
   const requested = params.get("evidence");
@@ -208,54 +237,14 @@ function Workspace({ atlas, text, ai }) {
     evidence.current?.scrollIntoView({ block: "start" });
   };
   const maximum = Math.max(1, ...scope.years.values());
-  const overview = !focus && !path && !type;
-  const mix = new Map(scope.designs);
+  const groupName = path ? map.tree.breadcrumbs(path).at(-1).label : null;
+  const label = focus
+    ? focus.name + (peer ? " × " + peer.name : "")
+    : groupName || (scope.matched.length === atlas.papers.length ? "All papers" : "Filtered papers");
+  const openTopic = choose;
   return (
     <>
-      <section className="tm-strip" aria-label="Index coverage">
-        <div>
-          <span>Unique papers</span>
-          <strong>{num(atlas.papers.length)}</strong>
-          <small>{num(atlas.tagged)} mapped</small>
-        </div>
-        <div>
-          <span>Concepts</span>
-          <strong>{num(atlas.vocabulary.length)}</strong>
-          <small>{hasAI && text.data ? "MeSH + AI" : hasAI ? "AI only" : "MeSH only"}</small>
-        </div>
-        <div>
-          <span>Study records</span>
-          <strong>{hasAI ? num(ai.data.index.docs.filter((d) => d[3]).length) : "—"}</strong>
-          <small>{hasAI ? num(ai.data.index.docs.length) + " AI indexed" : "Unavailable"}</small>
-        </div>
-        <div className="tm-trend">
-          <span>
-            Selection by year <b>{num(scope.matched.length)}</b>
-          </span>
-          <div className="tm-years">
-            {atlas.years.map(([y]) => {
-              const n = scope.years.get(y) || 0;
-              return (
-                <button
-                  key={y}
-                  type="button"
-                  disabled={!n}
-                  title={y + " · " + num(n) + " papers"}
-                  aria-label={y + " · " + num(n) + " papers"}
-                  onClick={() => change({ since: y, until: y })}
-                >
-                  <i style={{ height: (n ? Math.max(6, (n / maximum) * 100) : 0) + "%" }} />
-                </button>
-              );
-            })}
-          </div>
-          <small>
-            <span>{start}</span>
-            <span>{end}</span>
-          </small>
-        </div>
-      </section>
-      <div className="tm-tools">
+      <div className="tm-tools" ref={toolbar}>
         <div
           className="tm-find"
           onBlur={(e) => {
@@ -277,7 +266,13 @@ function Workspace({ atlas, text, ai }) {
               onKeyDown={(e) => {
                 if (e.key === "Escape") setSearch("");
               }}
-              placeholder={focus ? "Add a second term" : "Search terms, e.g. prostate cancer"}
+              placeholder={
+                peer
+                  ? "Replace the second term"
+                  : focus
+                    ? "Add a second term"
+                    : "Search terms, e.g. prostate cancer"
+              }
             />
           </form>
           {search.trim() && (
@@ -337,6 +332,8 @@ function Workspace({ atlas, text, ai }) {
           className="tm-reset"
           onClick={() => {
             setSearch("");
+            setShowNetwork(null);
+            setClinical(true);
             setParams({});
           }}
         >
@@ -368,65 +365,103 @@ function Workspace({ atlas, text, ai }) {
           )}
         </div>
       )}
-      <div className="tm-grid">
-        <MapPanel {...{ map, path, focus, peer, choose, select, atlas, change, scope }} />
-        <div className="tm-side">
-          <div className="tm-card tm-selection-info">
-            <span className="atlas-eyebrow">
-              {focus ? "SELECTION" : path ? "COMMUNITY" : overview ? "QUICK FILTERS" : "SELECTION"}
+      {path && !focus && (
+        <div className="tm-selection">
+          <button onClick={() => change({ group: null })}>All terms</button>
+          <ChevronRight size={15} />
+          <button onClick={() => change({ group: null })}>
+            {groupName}
+            <X size={14} />
+          </button>
+        </div>
+      )}
+      <section className="tm-strip" aria-label="Index coverage">
+        <div>
+          <span>{label}</span>
+          <strong>{num(scope.matched.length)}</strong>
+          <small>
+            {scope.matched.length === atlas.papers.length
+              ? num(atlas.vocabulary.length) + " concepts"
+              : "of " + num(atlas.papers.length) + " papers"}{" "}
+            · {hasAI && text.data ? "MeSH + AI" : hasAI ? "AI only" : "MeSH only"}
+          </small>
+        </div>
+        <div>
+          <span>Study details</span>
+          <strong>{hasAI ? num(scope.detailed.length) : "—"}</strong>
+          <small>{hasAI ? num(scope.indexed.length) + " AI indexed" : "Unavailable"}</small>
+        </div>
+        <div>
+          <span>With results</span>
+          <strong>{hasAI ? num(scope.results.length) : "—"}</strong>
+          <button className="tm-link" onClick={() => jump(scope.results.length ? "results" : "all")}>
+            Review evidence <ArrowDown size={13} />
+          </button>
+        </div>
+        <div className="tm-trend">
+          <span>
+            Publication year{" "}
+            <b>
+              {from}–{to}
+            </b>
+          </span>
+          <div className="tm-years">
+            {atlas.years.map(([y]) => {
+              const n = scope.years.get(y) || 0;
+              return (
+                <button
+                  key={y}
+                  disabled={!n}
+                  title={y + " · " + num(n) + " papers"}
+                  aria-label={y + " · " + num(n) + " papers"}
+                  onClick={() => change({ since: y, until: y })}
+                >
+                  <i style={{ height: (n ? Math.max(6, (100 * n) / maximum) : 0) + "%" }} />
+                </button>
+              );
+            })}
+          </div>
+          <small>
+            <span>{start}</span>
+            <span>{end}</span>
+          </small>
+        </div>
+      </section>
+      <div className="tl-primary">
+        <TopicPanel
+          key={key}
+          {...{ scope, filters, peer, focus, clinical, setClinical, openTopic, change, network, trend }}
+          onNetwork={() => {
+            setShowNetwork(!network);
+            if (!network)
+              requestAnimationFrame(() => networkPanel.current?.scrollIntoView({ block: "start" }));
+          }}
+        />
+        <Movers {...{ scope, trend, openTopic, clinical }} />
+      </div>
+      {network && (
+        <div ref={networkPanel} className="tl-net">
+          <div className="tl-network-heading">
+            <h2>Concept network</h2>
+            <span>
+              Rings group related terms. A line counts papers shared by any members of the two endpoints.
             </span>
-            <h2>
-              {focus
-                ? focus.name + (peer ? " × " + peer.name : "")
-                : path
-                  ? map.tree.breadcrumbs(path).at(-1).label
-                  : overview
-                    ? "Clinical evidence"
-                    : designName(type)}
-            </h2>
-            {overview ? (
-              <div className="tm-matches">
-                {["rct", "meta_analysis", "guideline"].map((k) => (
-                  <button key={k} disabled={!mix.get(k)} onClick={() => change({ study: k })}>
-                    <strong>{num(mix.get(k) || 0)}</strong>
-                    <small>{designName(k)}</small>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div className="tm-matches">
-                <button onClick={() => jump("all")}>
-                  <strong>{num(scope.matched.length)}</strong>
-                  <small>Papers</small>
-                </button>
-                <button onClick={() => jump("detailed")} disabled={!hasAI}>
-                  <strong>{hasAI ? num(scope.detailed.length) : "—"}</strong>
-                  <small>Study details</small>
-                </button>
-                <button onClick={() => jump("results")} disabled={!hasAI}>
-                  <strong>{hasAI ? num(scope.results.length) : "—"}</strong>
-                  <small>With results</small>
-                </button>
-              </div>
-            )}
-            <button className="tm-jump" onClick={() => jump("all")}>
-              Review evidence <ArrowDown size={15} />
+            <button className="tm-link" onClick={() => setShowNetwork(false)}>
+              Collapse <X size={14} />
             </button>
           </div>
-          <Ranked
-            key={[path, focus?.id, from, to, type].join("/")}
-            scope={scope}
-            focus={focus}
-            peer={peer}
-            choose={choose}
-          />
+          <MapPanel {...{ map, path, focus, peer, choose, select, atlas, change, scope }} />
         </div>
+      )}
+      <div className="tl-secondary">
+        <Coverage {...{ scope, type, change, hasAI, designName }} showResults={() => jump("results")} />
+        <Ranked key={[path, focus?.id, from, to, type].join("/")} {...{ scope, focus, peer, choose }} />
       </div>
-      <Patterns {...{ scope, trend, type, change, choose, peer, select }} />
       <Evidence key={key} {...{ atlas, scope, focus, peer, members, tab, setTab, evidence, hasAI }} />
       <footer className="tm-footer">
         <div>
-          MeSH {text.data?.date ? stamp(text.data.date) : "unavailable"} · AI{" "}
+          {num(atlas.tagged)} mapped papers · {num(atlas.vocabulary.length)} concepts · MeSH{" "}
+          {text.data?.date ? stamp(text.data.date) : "unavailable"} · AI{" "}
           {ai.data?.date ? stamp(ai.data.date) : "unavailable"}
         </div>
         <button
@@ -434,6 +469,7 @@ function Workspace({ atlas, text, ai }) {
           onClick={() => {
             text.reload();
             ai.reload();
+            reviews.reload();
           }}
         >
           <RefreshCw size={14} />
@@ -505,100 +541,14 @@ function Ranked({ scope, focus, peer, choose }) {
     </section>
   );
 }
-function Patterns({ scope, trend, type, change, choose, peer, select }) {
-  const [expanded, setExpanded] = useState(false);
-  const designs = scope.designs;
-  return (
-    <div className="tm-patterns">
-      <section className="tm-card" aria-label="Study mix">
-        <div className="tm-heading">
-          <h2>
-            <Layers3 size={18} />
-            Study mix
-          </h2>
-          {type ? (
-            <button className="tm-link" onClick={() => change({ study: null })}>
-              All designs
-            </button>
-          ) : (
-            <span>{num(scope.matched.length)} papers</span>
-          )}
-        </div>
-        <p>Filter the map by study design</p>
-        <div className="tm-mix">
-          {designs.slice(0, expanded ? undefined : 4).map(([k, n]) => {
-            const pct = (n * 100) / scope.matched.length;
-            return (
-              <button
-                key={k}
-                aria-pressed={k === type}
-                onClick={() => change({ study: k === type ? null : k })}
-              >
-                <span>{designName(k)}</span>
-                <i>
-                  <span style={{ width: pct + "%" }} />
-                </i>
-                <b>{num(n)}</b>
-                <small>{pct < 1 ? "<1" : Math.round(pct)}%</small>
-              </button>
-            );
-          })}
-        </div>
-        {!designs.length && <p>No studies in this selection.</p>}
-        {designs.length > 4 && (
-          <button className="tm-link" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
-            {expanded ? "Show fewer" : "View all " + designs.length + " designs"}
-          </button>
-        )}
-      </section>
-      <section className="tm-card" aria-label="Rising topics">
-        <div className="tm-heading">
-          <h2>
-            <TrendingUp size={19} />
-            Gaining share
-          </h2>
-          {trend && (
-            <span>
-              {trend.earlier} → {trend.later}
-            </span>
-          )}
-        </div>
-        {trend ? (
-          <>
-            <p>
-              Share of selected papers · {num(trend.n[0])} → {num(trend.n[1])} papers
-            </p>
-            <div className="tm-gainers">
-              {trend.terms.map(({ t, prev, now, delta }) => (
-                <button
-                  key={t.id}
-                  onClick={() => (peer ? select(t) : choose(t))}
-                  title={t.name + " · " + prev + " of " + trend.n[0] + " → " + now + " of " + trend.n[1]}
-                >
-                  <strong>{t.name}</strong>
-                  <span>
-                    {num(prev)} → {num(now)}
-                  </span>
-                  <b>+{delta.toFixed(delta < 1 ? 2 : 1)} pp</b>
-                </button>
-              ))}
-            </div>
-            {!trend.terms.length && <p>No increases meeting the display threshold.</p>}
-            <small>Percentage point change · At least 3 papers in the later period</small>
-          </>
-        ) : (
-          <p className="tm-empty-trend">
-            Select a wider range with papers in each year. This comparison uses up to six past calendar years.
-          </p>
-        )}
-      </section>
-    </div>
-  );
-}
-
 function Evidence({ atlas, scope, focus, peer, members, tab, setTab, evidence, hasAI }) {
   const [page, setPage] = useState(0);
   useEffect(() => setPage(0), [tab]);
+  const [pinned, setPinned] = useState([]);
+  const available = new Set(scope.results.map((p) => p.pmid));
+  const selected = pinned.filter((id) => available.has(id));
+  const toggle = (id) =>
+    setPinned(selected.includes(id) ? selected.filter((p) => p !== id) : [...selected, id].slice(0, 4));
   const tabs = [
     ["all", "All papers", scope.matched],
     ["indexed", "AI indexed", hasAI ? scope.indexed : null],
@@ -652,9 +602,10 @@ function Evidence({ atlas, scope, focus, peer, members, tab, setTab, evidence, h
       <details>
         <summary>How papers are counted</summary>
         <p>
-          Each PMID counts once. MeSH requires a term in at least two paragraphs. AI terms join MeSH by
-          verified identifier. Unmatched terms keep a separate identity. A combined match can use a different
-          source for each term.
+          Each PMID counts once. Study labels mix designs and subjects. Review publication types override
+          inferred RCT labels unless the record also explicitly identifies a randomized trial. MeSH requires a
+          term in at least two paragraphs. AI terms join MeSH by verified identifier. Unmatched terms keep a
+          separate identity. A combined match can use a different source for each term.
         </p>
         <p>
           Reported results includes papers with at least one extracted numerical result from the current
@@ -663,6 +614,15 @@ function Evidence({ atlas, scope, focus, peer, members, tab, setTab, evidence, h
           coverage. Shared papers alone cannot establish treatment effects.
         </p>
       </details>
+      {hasAI && scope.results.length > 0 && (tab === "results" || selected.length > 0) && (
+        <Comparison
+          chooseFirst={setPinned}
+          ids={selected}
+          toggle={toggle}
+          clear={() => setPinned([])}
+          first={scope.results.slice(0, 3).map((p) => p.pmid)}
+        />
+      )}
       <Notice resource={papers} label="Papers" />
       {rows?.length === 0 && <p className="tm-none">No papers in this selection.</p>}
       {papers.data?.key === key &&
@@ -672,6 +632,9 @@ function Evidence({ atlas, scope, focus, peer, members, tab, setTab, evidence, h
             p={p}
             paper={papers.data.byId.get(p.pmid)}
             deep={p.structured}
+            pinned={selected.includes(p.pmid)}
+            canPin={selected.length < 4}
+            toggle={toggle}
             source={provenance(p, atlas, focus, peer, members)}
           />
         ))}
@@ -680,7 +643,7 @@ function Evidence({ atlas, scope, focus, peer, members, tab, setTab, evidence, h
   );
 }
 
-function Paper({ p, paper, deep, source }) {
+function Paper({ p, paper, deep, source, pinned, canPin, toggle }) {
   const [open, setOpen] = useState(false);
   const location = useLocation();
   const returnTo = location.pathname + location.search;
@@ -697,6 +660,16 @@ function Paper({ p, paper, deep, source }) {
           </Link>
         </h3>
       </div>
+      {p.resultCount > 0 && (
+        <button
+          className="tl-pin"
+          aria-pressed={pinned}
+          disabled={!canPin && !pinned}
+          onClick={() => toggle(p.pmid)}
+        >
+          {pinned ? "✓ Selected" : "+ Compare"}
+        </button>
+      )}
       {p.ai && (
         <Link
           className="tm-link"
