@@ -18,6 +18,17 @@ from pypdf.generic import NameObject, DictionaryObject, DecodedStreamObject
 
 
 class ServiceTests(unittest.TestCase):
+    def test_review_is_not_a_trial_described_in_the_abstract(self):
+        for types, expected in [
+            (["Journal Article", "Review"], "review"),
+            (["Systematic Review"], "review"),
+            (["Meta-Analysis", "Review"], "meta_analysis"),
+            (["Randomized Controlled Trial", "Review"], "rct"),
+        ]:
+            with self.subTest(types=types):
+                self.assertEqual(classify.classify([], types, "A systematic review", "Randomized trials")[0], expected)
+
+
     def test_elsevier_requests_full_xml_with_credentials_only_in_headers(self):
         with patch.dict(fulltext.os.environ, {"ELSEVIER_API_KEY":"fixture-key","ELSEVIER_INST_TOKEN":"fixture-token"}), patch.object(fulltext,"download",return_value=b"xml") as get:
             _, url = fulltext.fetch_elsevier("123")

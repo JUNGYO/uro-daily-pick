@@ -171,9 +171,14 @@ def classify(mesh_terms, pub_types, title, abstract):
                 tags.add(tag)
                 break
 
-    # 5. Check review from PubType (if not already classified higher)
-    if study_type == "other" and "review" in pub_lower:
-        study_type = "review"
+    # Reviews often describe randomized trials in the abstract. Preserve an
+    # explicit trial type, but do not classify the cited studies as this paper.
+    if "randomized controlled trial" not in pub_lower:
+        if "meta-analysis" in pub_lower:
+            study_type = "meta_analysis"
+        elif "review" in pub_lower or "systematic review" in pub_lower:
+            study_type = ("meta_analysis" if re.search(r"\bmeta[- ]analys[ie]s\b", title or "", re.I)
+                          else "review")
 
     return study_type, sorted(tags)
 

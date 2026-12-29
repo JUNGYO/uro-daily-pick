@@ -588,6 +588,12 @@ function query(table) {
       filters.push((row) => values.includes(row[k]));
       return q;
     },
+    or(expression) {
+      const types = [...expression.matchAll(/publication_types\.cs\.\["([^"]+)"\]/g)].map(m=>m[1]);
+      if (!types.length) throw new Error("Unhandled OR filter");
+      filters.push(row=>types.some(type=>row.publication_types?.includes(type)));
+      return q;
+    },
     ilike(k, v) {
       filters.push((row) =>
         row[k]?.toLowerCase().includes(v.replaceAll("%", "").toLowerCase()),

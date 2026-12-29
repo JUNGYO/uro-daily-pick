@@ -81,7 +81,11 @@ export default function ConceptAtlas({
     [nodes, edges, width, height],
   );
   const byId = useMemo(() => new Map(points.map((p) => [p.id, p])), [points]);
-  const labels = conceptAtlasLabels(points, width, height, [selected, peer, hover], { zoom, pan });
+  const labels = conceptAtlasLabels(points, width, height, [selected, peer, hover], {
+    zoom,
+    pan,
+    termIndex: data.termIndex,
+  });
   const highlighted = hover || selected;
   const neighbors = new Set(
     edges.flatMap((edge) =>
@@ -357,7 +361,9 @@ export default function ConceptAtlas({
                   ? [selected, peer].includes(edge.source) && [selected, peer].includes(edge.target)
                   : edge.source === highlighted || edge.target === highlighted;
                 const grouped = isConceptGroup(source) || isConceptGroup(target);
-                const label = `${source.label} and ${target.label}: ${number(edge.weight)} shared papers${grouped ? ". Inspect group relationship" : ""}`;
+                const endpoint = (node) =>
+                  data.termIndex && isConceptGroup(node) ? node.label + " group" : node.label;
+                const label = `${endpoint(source)} and ${endpoint(target)}: ${number(edge.weight)} shared papers${grouped ? ". Inspect group relationship" : ""}`;
                 return (
                   <g
                     key={`${edge.source}:${edge.target}`}
@@ -525,7 +531,10 @@ export default function ConceptAtlas({
           <div>
             <p>
               <strong>
-                {inspectedEdge.source.label} × {inspectedEdge.target.label}
+                {inspectedEdge.source.label}
+                {data.termIndex && isConceptGroup(inspectedEdge.source) && " group"} ×{" "}
+                {inspectedEdge.target.label}
+                {data.termIndex && isConceptGroup(inspectedEdge.target) && " group"}
               </strong>
               <span>{number(inspectedEdge.weight)} papers contain concepts from both endpoints.</span>
             </p>

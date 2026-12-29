@@ -253,12 +253,17 @@ function assembleTree(data, original, byId, roots, edges, levels, resolution) {
           compare(a.id, b.id),
       );
     if (data.termIndex) {
-      const primary = representatives.find(
-        (n) =>
-          !commonMethods.has(n.label.toLowerCase()) &&
-          !genericLabels.has(n.label.toLowerCase()) &&
-          n.document_count >= representatives[0].document_count * 0.15,
-      );
+      const primary =
+        representatives.find(
+          (n) => n.clinical && n.document_count >= representatives[0].document_count * 0.15,
+        ) ||
+        representatives.find(
+          (n) =>
+            !n.id.startsWith("ai-") &&
+            !commonMethods.has(n.label.toLowerCase()) &&
+            !genericLabels.has(n.label.toLowerCase()) &&
+            n.document_count >= representatives[0].document_count * 0.15,
+        );
       const label = (primary || representatives[0]).label;
       labelCache.set(item.id, label);
       return label;

@@ -60,3 +60,27 @@ test("unavailable AI does not replace the full text map with an empty count",asy
  await expect(page.locator(".tm-graph")).toContainText("14 concepts");
  await expect(page.locator(".tm-strip")).toContainText("MeSH only");
 });
+
+test("landscape drilldown, network, result comparison and source links", async({page})=>{
+ await page.goto("/uro-daily-pick/insights");
+ const map=page.getByRole("region",{name:"Topic landscape"});
+ await expect(map.locator(".tl-bar-row").first()).toBeVisible();
+ await expect(map.locator(".tl-matrix")).toHaveCount(0);
+ await map.getByRole("button",{name:"Heatmap"}).click();
+ await expect(map.locator(".tl-matrix")).toBeVisible();
+ await map.getByRole("button",{name:/Compare periods|Paper share/}).click();
+ await map.locator(".tl-name").filter({hasText:"Prostate Cancer"}).click();
+ await expect(page).toHaveURL(/term=M0017834/);
+ await expect(page.locator(".tm-graph")).toHaveCount(0);
+ await map.locator(".tl-name").filter({hasText:"Prostate-Specific Antigen"}).click();
+ await expect(page).toHaveURL(/pair=M0026444/);
+ await page.locator(".tm-strip").getByRole("button",{name:"Review evidence"}).click();
+ await page.getByRole("button",{name:/Inspect result/}).click();
+ const box=page.getByRole("region",{name:"Compare results"});
+ await expect(box).toContainText("0.70");
+ await expect(box.getByRole("link",{name:"View source"})).toHaveAttribute("href",/fulltext\/12345670/);
+ await box.getByRole("button",{name:/Remove/}).click();
+ await expect(box.locator("article")).toHaveCount(0);
+ await map.getByRole("button",{name:"Explore full network"}).click();
+ await expect(page.locator(".tm-graph")).toContainText("15 concepts");
+});

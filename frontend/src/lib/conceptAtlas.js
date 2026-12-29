@@ -75,12 +75,16 @@ export function conceptAtlasLabels(points, width, height, priorityIds = [], view
       a.id.localeCompare(b.id),
   );
   for (const point of sorted) {
+    // Keep every node interactive. Reveal labels of small, infrequent
+    // satellites on zoom or focus instead of crowding out larger communities.
+    if (view.termIndex && zoom <= 1 && !priority.has(point.id) && point.r < 10 && point.document_count < 20)
+      continue;
     const maximumCharacters = width < 450 ? 22 : 29;
     const fullLabel = point.label || "Unnamed concept";
     const label =
       fullLabel.length > maximumCharacters ? fullLabel.slice(0, maximumCharacters - 1) + "…" : fullLabel;
     const w = Math.min(width - 16, label.length * 6.4 + 6);
-    const h = isConceptGroup(point) ? 33 : 18;
+    const h = isConceptGroup(point) && (!view.termIndex || point.r <= 16) ? 33 : 18;
     const positions = [
       { x: point.x - w / 2, y: point.y + point.r + 7, w, h },
       { x: point.x - w / 2, y: point.y - point.r - h - 7, w, h },
