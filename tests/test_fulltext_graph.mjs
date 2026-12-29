@@ -78,8 +78,18 @@ try {
   assert.equal((await scalar('SELECT public.reader_term_analysis() v')).indexed,154);
   assert.equal((await scalar("SELECT public.reader_term_analysis('M0000001') v")).docs.length,0);
   await assert.rejects(scalar("SELECT public.reader_term_analysis(null,'M0000001') v"), /Invalid selection/);
+  await db.exec(`RESET ROLE;
+    INSERT INTO app_private.knowledge_science(paper_id,content_hash,revision,payload) VALUES
+      (1,repeat('a',64),repeat('b',64),'{"results":[{"private":"excluded"},{}]}'),
+      (2,repeat('x',64),repeat('b',64),'{"results":[{}]}'),
+      (3,repeat('a',64),repeat('b',64),'{"results":[]}');
+    SET ROLE authenticated;`);
   const membership = await scalar('SELECT public.reader_atlas_memberships() v');
   assert.equal(membership.index.docs.length,154);
+  assert.deepEqual(membership.index.docs.find(d=>d[0]==='910001').slice(3),[true,2]);
+  assert.deepEqual(membership.index.docs.find(d=>d[0]==='910002').slice(3),[false,0]);
+  assert.deepEqual(membership.index.docs.find(d=>d[0]==='910003').slice(3),[true,0]);
+  assert.equal(JSON.stringify(membership).includes("excluded"),false);
   assert.equal(membership.index.entities.length,151);
   assert.deepEqual(membership.index.entities[0],[id(1),null,'Actual concept 1',['910001','910003']]);
   assert.equal((await scalar('SELECT public.reader_atlas_memberships($1) v',[membership.revision])).index,null);
@@ -87,6 +97,7 @@ try {
   const changed = await scalar('SELECT public.reader_atlas_memberships($1) v',[membership.revision]);
   assert.deepEqual(changed.index.entities.find(e=>e[1]==='M0017834').slice(2),['Actual concept 150',['910150']]);
   await db.exec(`RESET ROLE;UPDATE app_private.knowledge_term_resolutions SET concept_ui='M000096',entity_id=concept_id WHERE concept_id='${id(150)}';SET ROLE authenticated;`);
+  await db.exec("RESET ROLE; DELETE FROM app_private.knowledge_science WHERE paper_id IN (1,2,3); SET ROLE authenticated;");
   const whole = await graph({});
   assert.equal(whole.indexed_documents,154);
   assert.equal(whole.nodes.length,151,'Every original-bound canonical entity is present, including rare isolated concepts');

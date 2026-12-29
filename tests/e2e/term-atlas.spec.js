@@ -22,9 +22,12 @@ for(const width of [1440,390,320]) test("Term atlas linked evidence at "+width,a
  await expect(page.locator(".tm-paper")).toHaveCount(4);
  await expect(page.locator(".tm-paper .tm-source")).toHaveText(["Both indexes","Combined","AI","MeSH"]);
  await expect(page.getByRole("region",{name:"Study mix"})).toContainText("Review");
- await page.locator(".tm-compare").getByRole("button",{name:/With study details/}).click();
+ await page.locator(".tm-compare").getByRole("button",{name:/Study details/}).click();
  await expect(page.locator(".tm-paper")).toHaveCount(2);
- await page.locator(".tm-paper").getByRole("button",{name:"Study details",exact:true}).first().click();
+ await page.locator(".tm-compare").getByRole("button",{name:/Reported results 1/}).click();
+ await expect(page.locator(".tm-paper")).toHaveCount(1);
+ await expect(page).toHaveURL(/evidence=results/);
+ await page.locator(".tm-paper").getByRole("button",{name:/Study details.*1 result/}).click();
  await expect(page.getByRole("region",{name:"Reported results"})).toBeVisible();
  await page.screenshot({path:info.outputPath("pair.png")});
  await page.getByLabel("Study design").selectOption("rct");

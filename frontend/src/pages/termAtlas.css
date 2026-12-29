@@ -970,3 +970,36 @@
   color: var(--muted);
   line-height: 1.6;
 }
+
+.tm .tm-quantity {
+  font-size: 11px;
+  font-weight: 650;
+  border-left: 1px solid #a1c6c2;
+  padding-left: 8px;
+  color: #13544c;
+}
+.tm .tm-compare button {
+  font-size: 14px;
+}
+.tm .tm-compare button:last-child b {
+  color: #8b4a04;
+}
+@media (max-width: 650px) {
+  .tm .tm-compare {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 8px;
+  }
+  .tm .tm-compare button {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    font-size: 12px;
+    text-align: left;
+  }
+  .tm .tm-paper button {
+    font-size: 13px;
+  }
+}

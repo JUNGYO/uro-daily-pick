@@ -76,13 +76,15 @@ export default function TermAtlas() {
 }
 function useIndex(name, interval) {
   const cache = useRef(null);
-  return useData(
+  const retried = useRef(false);
+  const resource = useData(
     async () => {
       try {
         const res = await rpc(name, { p_known: cache.current?.revision || null });
         if (!res?.revision) throw new Error("Index unavailable");
         if (res.index) cache.current = { index: res.index, revision: res.revision };
         if (cache.current?.revision !== res.revision) throw new Error("Index changed");
+        retried.current = false;
         return { ...cache.current, date: res.generated_at || cache.current.index.updated_at };
       } catch (err) {
         cache.current = null;
@@ -92,6 +94,17 @@ function useIndex(name, interval) {
     [name],
     interval,
   );
+  const { error, refreshError, reload } = resource;
+  useEffect(() => {
+    if (retried.current || !/timed out|failed to fetch|networkerror|load failed/i.test(error || refreshError))
+      return;
+    const id = setTimeout(() => {
+      retried.current = true;
+      reload();
+    }, 1800);
+    return () => clearTimeout(id);
+  }, [error, refreshError, reload]);
+  return resource;
 }
 function ReaderMap() {
   const r = useIndex("reader_term_atlas", 300000);
@@ -186,10 +199,10 @@ function Workspace({ atlas, text, ai }) {
       ),
     [atlas, scope, filters, focus, peer, members],
   );
-  const [source, setSource] = useState({});
   const evidence = useRef(null);
-  const tab = source.key === key && hasAI ? source.tab : "all";
-  const setTab = (tab) => setSource({ key, tab });
+  const requested = params.get("evidence");
+  const tab = hasAI && ["indexed", "detailed", "results"].includes(requested) ? requested : "all";
+  const setTab = (name) => change({ evidence: name === "all" ? null : name });
   const jump = (tab) => {
     setTab(tab);
     evidence.current?.scrollIntoView({ block: "start" });
@@ -386,13 +399,13 @@ function Workspace({ atlas, text, ai }) {
                   <strong>{num(scope.matched.length)}</strong>
                   <small>Papers</small>
                 </button>
-                <button onClick={() => jump("indexed")} disabled={!hasAI}>
-                  <strong>{hasAI ? num(scope.indexed.length) : "—"}</strong>
-                  <small>AI indexed</small>
-                </button>
                 <button onClick={() => jump("detailed")} disabled={!hasAI}>
                   <strong>{hasAI ? num(scope.detailed.length) : "—"}</strong>
                   <small>Study details</small>
+                </button>
+                <button onClick={() => jump("results")} disabled={!hasAI}>
+                  <strong>{hasAI ? num(scope.results.length) : "—"}</strong>
+                  <small>With results</small>
                 </button>
               </div>
             )}
@@ -589,7 +602,8 @@ function Evidence({ atlas, scope, focus, peer, members, tab, setTab, evidence, h
   const tabs = [
     ["all", "All papers", scope.matched],
     ["indexed", "AI indexed", hasAI ? scope.indexed : null],
-    ["detailed", "With study details", hasAI ? scope.detailed : null],
+    ["detailed", "Study details", hasAI ? scope.detailed : null],
+    ["results", "Reported results", hasAI ? scope.results : null],
   ];
   const rows = tabs.find((t) => t[0] === tab)[2];
   const current = Math.min(page, Math.max(0, Math.ceil((rows?.length || 0) / 5) - 1));
@@ -643,9 +657,10 @@ function Evidence({ atlas, scope, focus, peer, members, tab, setTab, evidence, h
           source for each term.
         </p>
         <p>
-          AI indexed and study details describe coverage of the selected papers. The badge on each paper shows
-          how it matched. Trends reflect the indexed collection and can change with coverage. Shared papers
-          alone cannot establish treatment effects.
+          Reported results includes papers with at least one extracted numerical result from the current
+          source. An empty extraction says nothing about the direction or significance of the findings. The
+          badge on each paper shows how it matched. Trends reflect the indexed collection and can change with
+          coverage. Shared papers alone cannot establish treatment effects.
         </p>
       </details>
       <Notice resource={papers} label="Papers" />
@@ -692,7 +707,13 @@ function Paper({ p, paper, deep, source }) {
       )}
       {deep && (
         <button aria-expanded={open} onClick={() => setOpen(!open)}>
-          Study details <ChevronDown size={15} />
+          Study details{" "}
+          {p.resultCount > 0 && (
+            <span className="tm-quantity">
+              {p.resultCount} {p.resultCount === 1 ? "result" : "results"}
+            </span>
+          )}{" "}
+          <ChevronDown size={15} />
         </button>
       )}
       {open && deep && (

@@ -49,7 +49,7 @@ export function knowledgeRpc(name, args, scenario, papers) {
     if(scenario==="atlas-ai-offline")return {error:{message:"Index unavailable"}};
     return {data:{revision:"ai-test",index:args.p_known?null:{
       updated_at:"2026-01-01T00:00:00Z",
-      docs:[["12345670",2026,"rct",true],["12345671",2025,"review",false],["12345679",2025,"review",true]],
+      docs:[["12345670",2026,"rct",true,1],["12345671",2025,"review",false,0],["12345679",2025,"review",true,0]],
       entities:[
         ["a".repeat(24),"M0017834","Prostate Cancer",["12345670","12345679"]],
         ["b".repeat(24),"M0026444","PSA",["12345670","12345671","12345679"]],

@@ -42,11 +42,18 @@ export function makeAtlas({ terms, docs }, ai = null) {
       throw new Error("Invalid index");
     byPaper.set(pmid, { pmid, year: Number(y), design, ids: [...new Set(ids)], text: true });
   }
-  for (const [pmid, year, design, structured] of ai?.docs || []) {
+  for (const [pmid, year, design, structured, resultCount] of ai?.docs || []) {
     const p = byPaper.get(pmid) || { pmid, ids: [] };
     if (p.ai) throw new Error("Duplicate AI paper");
     // Live catalog metadata wins over an earlier text snapshot.
-    Object.assign(p, { year: Number(year), design, structured, ai: [], textSize: p.ids.length });
+    Object.assign(p, {
+      year: Number(year),
+      design,
+      structured,
+      resultCount: structured && Number.isInteger(resultCount) ? resultCount : 0,
+      ai: [],
+      textSize: p.ids.length,
+    });
     byPaper.set(pmid, p);
   }
   for (const [entity, mesh, name, pmids] of ai?.entities || []) {
@@ -133,6 +140,7 @@ export function analyze(atlas, filters, focus, peer, members) {
     years,
     designs: [...designs].sort((a, b) => b[1] - a[1]),
     detailed: matched.filter((p) => p.structured),
+    results: matched.filter((p) => p.resultCount > 0),
     indexed: matched.filter((p) => p.ai),
   };
 }

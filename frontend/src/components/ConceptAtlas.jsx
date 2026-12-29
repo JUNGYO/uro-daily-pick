@@ -18,7 +18,7 @@ const activate = (event, callback) => {
   }
 };
 const nodeDescription = (node) =>
-  `${node.label}, ${isConceptGroup(node) ? `${number(node.concept_count)} concepts, ` : ""}${number(node.document_count)} papers${node.records ? ", " + number(node.records) + " with study details" : ""}, ${node.kind === "term" ? (node.id.startsWith("ai-") ? "AI term" : "MeSH concept") : CATEGORY_LABELS[node.kind] || "Unclassified"}${isConceptGroup(node) ? ". Open group" : ""}`;
+  `${node.label}, ${isConceptGroup(node) ? `${number(node.concept_count)} concepts, ` : ""}${number(node.document_count)} papers${node.withResults ? ", " + number(node.withResults) + " with reported results" : ""}, ${node.kind === "term" ? (node.id.startsWith("ai-") ? "AI term" : "MeSH concept") : CATEGORY_LABELS[node.kind] || "Unclassified"}${isConceptGroup(node) ? ". Open group" : ""}`;
 
 export default function ConceptAtlas({
   data,
@@ -460,7 +460,7 @@ export default function ConceptAtlas({
                       stroke={active ? "#152b4b" : "#fff"}
                       strokeWidth={active ? 3 : 1.5}
                     />
-                    {point.records > 0 && point.r >= 7 && (
+                    {point.withResults > 0 && point.r >= 7 && (
                       <circle
                         className="tm-record-dot"
                         aria-hidden="true"
@@ -517,7 +517,8 @@ export default function ConceptAtlas({
             <span>
               {isConceptGroup(hoveredNode) ? `${number(hoveredNode.concept_count)} concepts · ` : ""}
               {number(hoveredNode.document_count)} papers
-              {hoveredNode.records > 0 && " · " + number(hoveredNode.records) + " with study details"}
+              {hoveredNode.withResults > 0 &&
+                " · " + number(hoveredNode.withResults) + " with reported results"}
             </span>
           </p>
         ) : inspectedEdge ? (
@@ -546,9 +547,9 @@ export default function ConceptAtlas({
         )}
       </div>
       <div className="concept-atlas-legend">
-        {nodes.some((n) => n.records > 0 && n.document_count) && (
+        {nodes.some((n) => n.withResults > 0 && n.document_count) && (
           <span>
-            <i style={{ background: "#af6010" }} /> Study details available
+            <i style={{ background: "#af6010" }} /> Reported results available
           </span>
         )}
         {communities ? (
