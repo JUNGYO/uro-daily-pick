@@ -165,8 +165,10 @@ export function searchTerms(terms, query) {
 // Preserve an explicit randomized publication type in ambiguous dual records.
 export function reviewOverrides(papers) {
   const overrides = new Map();
-  for (const { pmid, publication_types: types } of papers) {
+  for (const { pmid, publication_types: types, mesh_terms: mesh } of papers) {
     if (!Array.isArray(types) || types.includes("Randomized Controlled Trial")) continue;
+    if (Array.isArray(mesh) && mesh.some((s) => String(s).toLowerCase() === "randomized controlled trial"))
+      continue;
     if (types.includes("Meta-Analysis")) overrides.set(pmid, "meta_analysis");
     else if (types.includes("Systematic Review") || types.includes("Review")) overrides.set(pmid, "review");
   }

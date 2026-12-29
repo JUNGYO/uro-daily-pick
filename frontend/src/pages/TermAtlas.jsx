@@ -118,7 +118,7 @@ function ReaderMap() {
       const rows = await allRows(() =>
         supabase
           .from("papers")
-          .select("pmid,publication_types")
+          .select("pmid,publication_types,mesh_terms")
           .eq("study_type", "rct")
           .or(
             'publication_types.cs.["Review"],publication_types.cs.["Systematic Review"],publication_types.cs.["Meta-Analysis"]',

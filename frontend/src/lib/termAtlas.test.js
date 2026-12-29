@@ -167,6 +167,7 @@ it("reconciles review metadata before counting and filtering, retaining explicit
     { pmid: "1", publication_types: ["Journal Article", "Review"] },
     { pmid: "2", publication_types: ["Randomized Controlled Trial", "Review"] },
     { pmid: "3", publication_types: ["Meta-Analysis"] },
+    { pmid: "4", publication_types: ["Meta-Analysis"], mesh_terms: ["Randomized Controlled Trial"] },
   ]);
   const data = makeAtlas(
     {
@@ -175,12 +176,13 @@ it("reconciles review metadata before counting and filtering, retaining explicit
         ["1", 2026, "rct", []],
         ["2", 2026, "rct", []],
         ["3", 2026, "rct", []],
+        ["4", 2026, "rct", []],
       ],
     },
     { docs: [["1", 2026, "rct", true, 1]] },
     fixes,
   );
-  expect(analyze(data, { ...f, type: "rct" }).matched.map((p) => p.pmid)).toEqual(["2"]);
+  expect(analyze(data, { ...f, type: "rct" }).matched.map((p) => p.pmid)).toEqual(["2", "4"]);
   expect(analyze(data, { ...f, type: "review" }).results.map((p) => p.pmid)).toEqual(["1"]);
   expect(analyze(data, { ...f, type: "meta_analysis" }).matched.map((p) => p.pmid)).toEqual(["3"]);
 });
