@@ -41,7 +41,7 @@ export function useTermMap(atlas, filters, date) {
           filters,
           atlas,
           tree,
-          records: new Set(papers.filter((p) => p.structured).map((p) => p.pmid)),
+          withResults: new Set(papers.filter((p) => p.resultCount > 0).map((p) => p.pmid)),
         });
       };
       if (nodes.length <= 80) return complete(nodes.map((_, i) => i));
@@ -67,7 +67,7 @@ export function useTermMap(atlas, filters, date) {
   }, [atlas, filters, date, retry]);
   return {
     tree: result?.filters === filters && result.atlas === atlas ? result.tree : null,
-    records: result?.records,
+    withResults: result?.withResults,
     failed: failed === filters,
     retry: () => setRetry((n) => n + 1),
   };
@@ -84,11 +84,11 @@ export function MapPanel({ map, path, focus, peer, choose, select, atlas, change
       ...view,
       nodes: view.nodes.map(({ paper_ids, ...node }) => ({
         ...node,
-        records: paper_ids.reduce((n, id) => n + Number(map.records.has(id)), 0),
+        withResults: paper_ids.reduce((n, id) => n + Number(map.withResults.has(id)), 0),
       })),
       selected_documents: scope.matched.length,
     };
-  }, [tree, path, focus, peer, minimum, scope, map.records]);
+  }, [tree, path, focus, peer, minimum, scope, map.withResults]);
   const drill = (group) => change({ group, term: null, pair: null });
   if (!tree)
     return (

@@ -46,8 +46,8 @@ it("joins before projection by stable identifiers and preserves exact hit proven
     },
     {
       docs: [
-        ["1", 2025, "rct", true],
-        ["2", 2025, "rct", false],
+        ["1", 2025, "rct", true, 2],
+        ["2", 2025, "rct", false, 1],
         ["3", 2025, "review", true],
       ],
       entities: [
@@ -64,6 +64,7 @@ it("joins before projection by stable identifiers and preserves exact hit proven
   const scope = analyze(data, f, x, y);
   expect(scope.matched.map((p) => provenance(p, data, x, y))).toEqual(["Combined", "Both indexes", "AI"]);
   expect(scope.detailed.map((p) => p.pmid)).toEqual(["1", "3"]);
+  expect(scope.results.map((p) => p.pmid)).toEqual(["1"]);
   expect(scope.designs).toEqual([
     ["rct", 2],
     ["review", 1],
