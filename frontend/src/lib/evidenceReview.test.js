@@ -1,3 +1,4 @@
+import { reviewLeads } from "./evidenceReview";
 import { it, expect } from "vitest";
 import { reviewSelection, reviewIndex, gapTopics, classify, outcomeProfiles } from "./evidenceReview";
 const r = {
@@ -96,4 +97,20 @@ it("shows separate reading lists without upgrading partial matches or double cou
   expect(profiles[0]).toMatchObject({ measure: "HR", intervals: 3, matched: 0, signals: 0 });
   expect(profiles[1].intervals).toBe(0);
   expect(outcomeProfiles(build(r, up))[0]).toMatchObject({ matched: 1, signals: 1 });
+});
+
+it("suggests source checks by exact label only and counts missing context by paper", () => {
+  const a = { ...r, comparison: null, timepoint: null };
+  const b = { ...up, adjustment: "not_reported" };
+  const res = build([a, { ...a, id: "more", comparison: "A vs B" }], b);
+  const leads = reviewLeads(res);
+  expect(res.comparisons).toHaveLength(0);
+  expect(leads).toHaveLength(1);
+  expect(leads[0].coverage.map((c) => c.count)).toEqual([2, 2, 1, 1]);
+  expect(leads[0].examples.map((e) => e.id)).toContain("more");
+  expect(leads[0].examples).toHaveLength(2);
+  expect(reviewLeads(build(r, up))).toEqual([]);
+  expect(reviewLeads(build(a, { ...b, measure: "OR" }))).toEqual([]);
+  expect(reviewLeads(build(a, { ...b, outcome: "Other" }))).toEqual([]);
+  expect(reviewLeads(build([a, a]))).toEqual([]);
 });
