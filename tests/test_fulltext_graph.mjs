@@ -78,6 +78,15 @@ try {
   assert.equal((await scalar('SELECT public.reader_term_analysis() v')).indexed,154);
   assert.equal((await scalar("SELECT public.reader_term_analysis('M0000001') v")).docs.length,0);
   await assert.rejects(scalar("SELECT public.reader_term_analysis(null,'M0000001') v"), /Invalid selection/);
+  const membership = await scalar('SELECT public.reader_atlas_memberships() v');
+  assert.equal(membership.index.docs.length,154);
+  assert.equal(membership.index.entities.length,151);
+  assert.deepEqual(membership.index.entities[0],[id(1),null,'Actual concept 1',['910001','910003']]);
+  assert.equal((await scalar('SELECT public.reader_atlas_memberships($1) v',[membership.revision])).index,null);
+  await db.exec(`RESET ROLE;UPDATE app_private.knowledge_term_resolutions SET concept_ui='M0017834',entity_id=left(md5('MeSH:M0017834'),24) WHERE concept_id='${id(150)}';SET ROLE authenticated;`);
+  const changed = await scalar('SELECT public.reader_atlas_memberships($1) v',[membership.revision]);
+  assert.deepEqual(changed.index.entities.find(e=>e[1]==='M0017834').slice(2),['Actual concept 150',['910150']]);
+  await db.exec(`RESET ROLE;UPDATE app_private.knowledge_term_resolutions SET concept_ui='M000096',entity_id=concept_id WHERE concept_id='${id(150)}';SET ROLE authenticated;`);
   const whole = await graph({});
   assert.equal(whole.indexed_documents,154);
   assert.equal(whole.nodes.length,151,'Every original-bound canonical entity is present, including rare isolated concepts');
@@ -139,7 +148,9 @@ try {
   await db.exec(`RESET ROLE;UPDATE public.profiles SET access_status='pending' WHERE id='${guest}';SET ROLE authenticated;`);
   await assert.rejects(()=>graph({}),{code:'42501'});
   await assert.rejects(()=>citations({scope_entities:[id(1)]}),{code:'42501'});
+  await assert.rejects(scalar('SELECT public.reader_atlas_memberships() v'),{code:'42501'});
   await db.exec('SET ROLE anon');
+  await assert.rejects(scalar('SELECT public.reader_atlas_memberships() v'),{code:'42501'});
   await assert.rejects(()=>graph({}),{code:'42501'});
   console.log('Full-text graph DB passed: complete nodes/edges, alias-safe group unions, stable graph, exact citation/timeline scopes, metadata exclusion and authorization.');
 } finally {await db.close();}

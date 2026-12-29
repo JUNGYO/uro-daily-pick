@@ -33,7 +33,7 @@
 .tm .tm-strip {
   display: grid;
   grid-template-columns: 1fr 0.9fr 1.12fr 1.4fr;
-  background: linear-gradient(106deg, #132e44, #123d49 64%, #0c4a49);
+  background: #f6fafb;
   color: #fff;
   border-radius: 16px;
   padding: 14px 4px;
@@ -599,18 +599,7 @@
   overflow-wrap: anywhere;
   letter-spacing: -0.015em;
 }
-.tm-selection-info a {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--green);
-  font-size: 13px;
-  font-weight: 600;
-  margin-top: 13px;
-}
-.tm-selection-info a:hover {
-  text-decoration: underline;
-}
+
 .tm-matches {
   display: flex;
   gap: 8px;
@@ -762,4 +751,222 @@
   .tm-graph .concept-atlas-summary {
     gap: 4px;
   }
+}
+
+.tm .tm-jump,
+.tm .tm-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 650;
+}
+.tm .tm-jump {
+  width: 100%;
+  margin-top: 14px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: #e7f5f1;
+  justify-content: space-between;
+}
+.tm .tm-jump:hover {
+  background: #d4eee8;
+}
+.tm .tm-link:hover {
+  text-decoration: underline;
+}
+.tm .tm-source {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: #edf2f9;
+  color: #365474;
+  font-size: 11px;
+  line-height: 1.5;
+  font-weight: 650;
+  vertical-align: middle;
+  white-space: nowrap;
+  margin-right: 4px;
+}
+.tm :is(.tm-rank, .tm-results) .tm-source {
+  margin-left: 6px;
+}
+.tm-patterns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+  align-items: stretch;
+}
+.tm-patterns h2 svg {
+  color: var(--green);
+}
+.tm-patterns .tm-heading span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.tm-patterns .tm-card > small {
+  color: var(--muted);
+  font-size: 11px;
+  display: block;
+  margin-top: 8px;
+}
+.tm-patterns .tm-card > p {
+  margin: 4px 0 10px;
+}
+.tm-mix button,
+.tm-gainers button {
+  display: grid;
+  grid-template-columns: minmax(94px, 1fr) 1.4fr minmax(42px, auto) 38px;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 9px 4px;
+  font-size: 13px;
+  text-align: left;
+  border-radius: 6px;
+  line-height: 1.45;
+}
+.tm-mix button:is(:hover, [aria-pressed="true"]),
+.tm-gainers button:hover {
+  background: var(--wash);
+}
+.tm-mix button i {
+  display: block;
+  height: 7px;
+  border-radius: 4px;
+  background: #eaf0f4;
+  overflow: hidden;
+}
+.tm-mix button i span {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: inherit;
+  background: #28847e;
+}
+.tm-mix button :is(b, small),
+.tm-gainers button :is(span, b) {
+  text-align: right;
+  white-space: nowrap;
+}
+.tm-mix small,
+.tm-gainers span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.tm-gainers button {
+  grid-template-columns: minmax(0, 1fr) auto 74px;
+}
+.tm-gainers strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.tm-gainers b {
+  color: var(--green);
+  font-weight: 700;
+}
+.tm-patterns .tm-card > p.tm-empty-trend {
+  background: #f4f8fb;
+  padding: 16px;
+  border-radius: 8px;
+  margin: 16px 0 0;
+}
+.tm .tm-compare button:disabled,
+.tm .tm-matches button:disabled {
+  cursor: default;
+  color: var(--muted);
+}
+.tm .tm-compare button:disabled strong,
+.tm .tm-matches button:disabled strong {
+  text-decoration: none;
+}
+.tm .tm-selection-info {
+  background: linear-gradient(120deg, #fff 55%, #f4faf9);
+}
+.tm .tm-graph .concept-atlas-legend {
+  gap: 8px 16px;
+  flex-wrap: wrap;
+}
+.tm .tm-graph .concept-atlas-legend span {
+  min-width: 0;
+}
+@media (max-width: 980px) {
+  .tm-patterns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 560px) {
+  .tm-patterns {
+    gap: 12px;
+    margin-top: 12px;
+  }
+  .tm-mix button,
+  .tm-gainers button {
+    gap: 6px;
+    padding: 11px 0;
+    font-size: 12px;
+  }
+  .tm-gainers button {
+    grid-template-columns: minmax(0, 1fr) auto 63px;
+  }
+  .tm-gainers span {
+    font-size: 11px;
+  }
+  .tm-compare button {
+    flex: 1;
+    align-self: stretch;
+    justify-content: space-between;
+  }
+  .tm .tm-paper > div:first-child {
+    flex-basis: 100%;
+  }
+  .tm .tm-paper {
+    justify-content: flex-start;
+  }
+  .tm .tm-paper button {
+    margin-left: auto;
+  }
+  .tm .tm-strip > div > span {
+    line-height: 1.3;
+  }
+  .tm .tm-rank strong {
+    font-size: 13px;
+  }
+}
+
+.tm .tm-matches button:disabled {
+  opacity: 1;
+}
+.tm .tm-matches button:disabled:hover strong {
+  color: inherit;
+  text-decoration: none;
+}
+.tm .tm-selection-info .tm-matches button:not(:disabled) small {
+  color: var(--green);
+  font-weight: 600;
+}
+.tm .tm-card .tm-matches {
+  gap: 12px;
+  justify-content: space-between;
+}
+.tm .tm-matches button {
+  padding: 2px 0;
+}
+.tm .tm-matches small {
+  margin-top: 2px;
+}
+.tm .tm-card .tm-matches strong {
+  font-weight: 690;
+}
+.tm .tm-graph .concept-atlas-method {
+  margin: 0 18px 15px;
+}
+.tm .tm-graph .concept-atlas-method p {
+  color: var(--muted);
+  line-height: 1.6;
 }

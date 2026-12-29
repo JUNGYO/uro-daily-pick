@@ -16,31 +16,60 @@ const synonyms = {
   M0549887: "하부요로증상 luts",
 };
 const norm = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-export function makeAtlas({ terms, docs }) {
-  const vocabulary = terms.map(([name, id, roots], i) => ({
-    name,
-    id,
-    i,
-    roots,
-    key: norm(name),
-    aliases: (synonyms[id] || "").split(" ").map(norm),
-  }));
-  const byId = new Map(vocabulary.map((t) => [t.id, t]));
-  if (byId.size !== terms.length || !docs.length) throw new Error("Invalid index");
-  const years = new Map(),
-    designs = new Set(),
-    seen = new Set();
-  let tagged = 0;
-  const papers = docs.map(([pmid, y, design, ids]) => {
-    if (seen.has(pmid) || !Array.isArray(ids) || ids.some((i) => !Number.isInteger(i) || !vocabulary[i]))
+// Join the two indexes before filtering or projecting. A local AI ID stays
+// distinct even if its label happens to match a MeSH term.
+export function makeAtlas({ terms, docs }, ai = null) {
+  const vocabulary = [],
+    byId = new Map(),
+    byPaper = new Map();
+  function addTerm(name, id, roots) {
+    if (!name || byId.has(id)) throw new Error("Invalid term");
+    const t = {
+      name,
+      id,
+      roots,
+      i: vocabulary.length,
+      key: norm(name),
+      aliases: (synonyms[id] || "").split(" ").map(norm),
+    };
+    vocabulary.push(t);
+    byId.set(id, t);
+    return t;
+  }
+  for (const [name, id, roots] of terms) addTerm(name, id, roots);
+  for (const [pmid, y, design, ids] of docs) {
+    if (byPaper.has(pmid) || !Array.isArray(ids) || ids.some((i) => !Number.isInteger(i) || !vocabulary[i]))
       throw new Error("Invalid index");
-    seen.add(pmid);
-    const year = Number(y);
-    years.set(year, 1 + (years.get(year) || 0));
-    designs.add(design);
-    if (ids.length) tagged++;
-    return { pmid, year, design, ids: [...new Set(ids)] };
-  });
+    byPaper.set(pmid, { pmid, year: Number(y), design, ids: [...new Set(ids)], text: true });
+  }
+  for (const [pmid, year, design, structured] of ai?.docs || []) {
+    const p = byPaper.get(pmid) || { pmid, ids: [] };
+    if (p.ai) throw new Error("Duplicate AI paper");
+    // Live catalog metadata wins over an earlier text snapshot.
+    Object.assign(p, { year: Number(year), design, structured, ai: [], textSize: p.ids.length });
+    byPaper.set(pmid, p);
+  }
+  for (const [entity, mesh, name, pmids] of ai?.entities || []) {
+    const id = mesh || "ai-" + entity;
+    const term = byId.get(id) || addTerm(name, id, "");
+    if (term.name !== name) term.aliases.push(norm(name));
+    for (const pmid of pmids) {
+      const p = byPaper.get(pmid);
+      if (!p?.ai) throw new Error("Unknown AI paper");
+      if (!p.ai.includes(term.i)) p.ai.push(term.i);
+      if (!p.ids.includes(term.i)) p.ids.push(term.i);
+    }
+  }
+  if (!byPaper.size) throw new Error("Empty index");
+  const years = new Map(),
+    designs = new Set();
+  let tagged = 0;
+  const papers = [...byPaper.values()].sort((a, b) => b.year - a.year);
+  for (const p of papers) {
+    years.set(p.year, 1 + (years.get(p.year) || 0));
+    designs.add(p.design);
+    if (p.ids.length) tagged++;
+  }
   return {
     vocabulary,
     byId,
@@ -50,6 +79,17 @@ export function makeAtlas({ terms, docs }) {
     designs: [...designs].sort(),
   };
 }
+
+export function provenance(p, atlas, focus, peer, members) {
+  function matches(ids) {
+    if (focus) return ids.includes(focus.i) && (!peer || ids.includes(peer.i));
+    return !members || ids.some((i) => members.has(atlas.vocabulary[i].id));
+  }
+  const text = p.text && matches(p.ai ? p.ids.slice(0, p.textSize) : p.ids);
+  const ai = p.ai && matches(p.ai);
+  return text ? (ai ? "Both indexes" : "MeSH") : ai ? "AI" : "Combined";
+}
+
 export function inScope({ year, design }, { from, to, type }) {
   return year >= from && year <= to && (!type || design === type);
 }
@@ -57,6 +97,7 @@ export function analyze(atlas, filters, focus, peer, members) {
   const counts = new Uint32Array(atlas.vocabulary.length);
   const paired = new Uint32Array(counts.length);
   const years = new Map(),
+    designs = new Map(),
     rows = [],
     matched = [];
   for (const p of atlas.papers) {
@@ -72,6 +113,7 @@ export function analyze(atlas, filters, focus, peer, members) {
     rows.push(p);
     if (peer && !p.ids.includes(peer.i)) continue;
     matched.push(p);
+    designs.set(p.design, 1 + (designs.get(p.design) || 0));
     years.set(p.year, 1 + (years.get(p.year) || 0));
   }
   const ranked = atlas.vocabulary
@@ -83,7 +125,16 @@ export function analyze(atlas, filters, focus, peer, members) {
       score: paired[t.i] / (rows.length + counts[t.i] - paired[t.i]),
     }))
     .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
-  return { ranked, counts, rows, matched, years };
+  return {
+    ranked,
+    counts,
+    rows,
+    matched,
+    years,
+    designs: [...designs].sort((a, b) => b[1] - a[1]),
+    detailed: matched.filter((p) => p.structured),
+    indexed: matched.filter((p) => p.ai),
+  };
 }
 
 export function searchTerms(terms, query) {
@@ -98,11 +149,31 @@ export function searchTerms(terms, query) {
   return buckets.flat();
 }
 
-export function comparePapers(matched, analysis, filters) {
-  const textIds = new Set(matched.map((p) => p.pmid));
-  const ai = analysis.docs
-    .map(([pmid, year, design, structured]) => ({ pmid, year, design, structured }))
-    .filter((p) => inScope(p, filters));
-  const common = ai.filter((p) => textIds.has(p.pmid));
-  return { ai, common, aiById: new Map(ai.map((p) => [p.pmid, p])) };
+// Share of the selected papers, over two equal, completed calendar windows.
+// Require an observed denominator in every year and leave missing periods blank.
+export function risingTerms(atlas, scope, filters, focus, peer, members, currentYear) {
+  const end = Math.min(currentYear - 1, filters.to);
+  const span = Math.min(3, Math.floor((end - filters.from + 1) / 2));
+  if (span < 1) return null;
+  const start = end - 2 * span + 1;
+  const counts = [new Uint32Array(atlas.vocabulary.length), new Uint32Array(atlas.vocabulary.length)];
+  const n = [0, 0];
+  for (let y = start; y <= end; y++) if (!scope.years.get(y)) return null;
+  for (const p of scope.matched) {
+    if (p.year < start || p.year > end) continue;
+    const period = Number(p.year >= start + span);
+    n[period]++;
+    for (const i of p.ids) counts[period][i]++;
+  }
+  const terms = [];
+  for (const t of atlas.vocabulary) {
+    if (t === focus || t === peer || (!focus && members && !members.has(t.id))) continue;
+    const prev = counts[0][t.i],
+      now = counts[1][t.i],
+      delta = 100 * (now / n[1] - prev / n[0]);
+    if (now >= 3 && delta >= 0.01) terms.push({ t, prev, now, delta });
+  }
+  terms.sort((a, b) => b.delta - a.delta || b.now - a.now || a.t.name.localeCompare(b.t.name));
+  const range = (y) => (span === 1 ? String(y) : y + "–" + (y + span - 1));
+  return { terms: terms.slice(0, 4), n, earlier: range(start), later: range(start + span) };
 }

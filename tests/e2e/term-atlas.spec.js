@@ -5,9 +5,9 @@ for(const width of [1440,390,320]) test("Term atlas linked evidence at "+width,a
  await page.setViewportSize({width,height:1050});
  await page.goto("/uro-daily-pick/insights");
  await expect(page.getByRole("heading",{name:"Research atlas"})).toBeVisible();
- await expect(page.locator(".tm-strip")).toContainText("9");
+ await expect(page.locator(".tm-strip")).toContainText("10");
  await expect(page.getByRole("group",{name:"Concept map from full texts"})).toBeVisible();
- await expect(page.locator(".tm-graph")).toContainText("14 concepts");
+ await expect(page.locator(".tm-graph")).toContainText("15 concepts");
  expect(await page.locator(".tm").innerText()).not.toMatch(/[가-힣]/);
  await page.screenshot({path:info.outputPath("overview.png")});
  await page.getByLabel("Search all terms").fill("전립선암");
@@ -18,15 +18,17 @@ for(const width of [1440,390,320]) test("Term atlas linked evidence at "+width,a
  await page.getByLabel("Search all terms").press("Enter");
  await expect(page).toHaveURL(/pair=M0026444/);
  await expect(page.locator(".tm-rank")).toHaveCount(count);
- await expect(page.locator(".tm-compare")).toContainText("In both 1");
+ await expect(page.locator(".tm-compare")).toContainText("All papers 4");
+ await expect(page.locator(".tm-paper")).toHaveCount(4);
+ await expect(page.locator(".tm-paper .tm-source")).toHaveText(["Both indexes","Combined","AI","MeSH"]);
+ await expect(page.getByRole("region",{name:"Study mix"})).toContainText("Review");
+ await page.locator(".tm-compare").getByRole("button",{name:/With study details/}).click();
  await expect(page.locator(".tm-paper")).toHaveCount(2);
- await page.locator(".tm-compare").getByRole("button",{name:/In both/}).click();
- await expect(page.locator(".tm-paper")).toHaveCount(1);
- await page.getByRole("button",{name:"Study details",exact:true}).click();
+ await page.locator(".tm-paper").getByRole("button",{name:"Study details",exact:true}).first().click();
  await expect(page.getByRole("region",{name:"Reported results"})).toBeVisible();
  await page.screenshot({path:info.outputPath("pair.png")});
  await page.getByLabel("Study design").selectOption("rct");
- await expect(page.locator(".tm-compare")).toContainText("Text matches 1");
+ await expect(page.locator(".tm-compare")).toContainText("All papers 1");
  await page.reload();
  await expect(page.getByLabel("Study design")).toHaveValue("rct");
  await expect(page.locator(".tm-selection")).toContainText("Prostate-Specific Antigen");
@@ -35,6 +37,23 @@ for(const width of [1440,390,320]) test("Term atlas linked evidence at "+width,a
   const result=await new AxeBuilder({page}).include(".tm").withTags(["wcag2a","wcag2aa"]).analyze();
   expect(result.violations.map(v=>[v.id,v.nodes.map(n=>n.target)])).toEqual([]);
  }
- await page.getByRole("link",{name:"Explore AI map"}).click();
- await expect(page).toHaveURL(/view=knowledge.*design=rct.*concept=a{24}.*with=b{24}/);
+ await page.locator(".tm-paper").getByRole("link",{name:"Citations"}).click();
+ await expect(page).toHaveURL(/view=knowledge.*relation=citations.*concept=12345670/);
+});
+
+test("AI-only terms discover papers on the same map and preserve filters",async({page})=>{
+ await page.goto("/uro-daily-pick/insights");
+ await page.getByLabel("Search all terms").fill("Free PSA ratio");
+ await page.getByLabel("Search all terms").press("Enter");
+ await expect(page).toHaveURL(/term=ai-c{24}/);
+ await expect(page.locator(".tm-paper")).toHaveCount(2);
+ await page.locator(".tm-mix button").first().click();
+ await expect(page.getByLabel("Study design")).toHaveValue("review");
+ await expect(page.locator(".tm-paper")).toHaveCount(2);
+});
+test("unavailable AI does not replace the full text map with an empty count",async({page})=>{
+ await page.goto("/uro-daily-pick/insights?scenario=atlas-ai-offline");
+ await expect(page.getByRole("alert")).toContainText("AI index unavailable");
+ await expect(page.locator(".tm-graph")).toContainText("14 concepts");
+ await expect(page.locator(".tm-strip")).toContainText("MeSH only");
 });

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import {
-  ArrowUpRight,
+  ArrowDown,
+  TrendingUp,
+  Layers3,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
@@ -18,7 +20,7 @@ import { checked } from "../lib/data";
 import { supabase } from "../lib/supabase";
 import { useRefreshingResource as useData } from "../lib/useRefreshingResource";
 import { ScientificRecord } from "../components/KnowledgeEvidence";
-import { analyze, comparePapers, makeAtlas, searchTerms } from "../lib/termAtlas";
+import { analyze, makeAtlas, searchTerms, provenance, risingTerms } from "../lib/termAtlas";
 import { useTermMap, MapPanel } from "./TermMap";
 import "../knowledge.css";
 import "./termAtlas.css";
@@ -50,7 +52,7 @@ const designName = (k) =>
     ai_ml: "AI / ML",
     other: "Other",
   })[k] || k;
-const aiHome = "/insights?view=knowledge";
+const citations = "/insights?view=knowledge&relation=citations";
 
 function Notice({ resource, label }) {
   if (resource.error || resource.refreshError)
@@ -72,24 +74,35 @@ export default function TermAtlas() {
   const { user } = useAuth();
   return <ReaderMap key={user.id} />;
 }
-function ReaderMap() {
+function useIndex(name, interval) {
   const cache = useRef(null);
-  const r = useData(
+  return useData(
     async () => {
       try {
-        const res = await rpc("reader_term_atlas", { p_known: cache.current?.revision || null });
-        if (!res) throw new Error("Index unavailable");
-        if (res.index) cache.current = { revision: res.revision, atlas: makeAtlas(res.index) };
+        const res = await rpc(name, { p_known: cache.current?.revision || null });
+        if (!res?.revision) throw new Error("Index unavailable");
+        if (res.index) cache.current = { index: res.index, revision: res.revision };
         if (cache.current?.revision !== res.revision) throw new Error("Index changed");
-        return { ...cache.current, date: res.generated_at };
+        return { ...cache.current, date: res.generated_at || cache.current.index.updated_at };
       } catch (err) {
         cache.current = null;
         throw err;
       }
     },
-    [],
-    300000,
+    [name],
+    interval,
   );
+}
+function ReaderMap() {
+  const r = useIndex("reader_term_atlas", 300000);
+  const ai = useIndex("reader_atlas_memberships", 120000);
+  const textIndex = r.data?.index,
+    aiIndex = ai.data?.index;
+  const atlas = useMemo(() => {
+    if (!textIndex && !aiIndex?.docs.length) return null;
+    if ((!textIndex && !r.error) || (!aiIndex && !ai.error)) return null;
+    return makeAtlas(textIndex || { terms: [], docs: [] }, aiIndex);
+  }, [textIndex, aiIndex, r.error, ai.error]);
   return (
     <div className="atlas-page tm h-full overflow-y-auto" lang="en">
       <div className="atlas-container">
@@ -101,22 +114,23 @@ function ReaderMap() {
           <nav className="atlas-tabs" aria-label="Insights">
             <Link to="/insights" aria-current="page">
               <Network size={16} />
-              All texts
+              Research map
             </Link>
-            <Link to={aiHome}>AI analysis</Link>
+            <Link to={citations}>Citations</Link>
             <Link to="/insights?view=activity">My activity</Link>
           </nav>
         </header>
-        <Notice resource={r} label="All texts" />
-        {r.data && (
-          <Workspace key={r.data.revision} data={r.data} refresh={r.reload} refreshing={r.refreshing} />
-        )}
+        <Notice resource={r} label="MeSH index" />
+        <Notice resource={ai} label="AI index" />
+        {atlas && <Workspace atlas={atlas} text={r} ai={ai} />}
       </div>
     </div>
   );
 }
 
-function Workspace({ data: { atlas, date }, refresh, refreshing }) {
+function Workspace({ atlas, text, ai }) {
+  const date = text.data?.date || ai.data?.date;
+  const hasAI = !!ai.data;
   const [params, setParams] = useSearchParams();
   const focus = atlas.byId.get(params.get("term"));
   const peer = focus && params.get("pair") !== focus.id ? atlas.byId.get(params.get("pair")) : null;
@@ -159,60 +173,51 @@ function Workspace({ data: { atlas, date }, refresh, refreshing }) {
     else select(t);
   };
   const key = [path, focus?.id, peer?.id, from, to, type].join("/");
-  const aiKey = [focus?.id, peer?.id].join("/");
-  const analysis = useData(
-    async () => ({
-      ...(await rpc("reader_term_analysis", { p_focus: focus?.id || null, p_peer: peer?.id || null })),
-      key: aiKey,
-    }),
-    [aiKey],
-    60000,
+  const trend = useMemo(
+    () =>
+      risingTerms(
+        atlas,
+        scope,
+        filters,
+        focus,
+        peer,
+        members,
+        Number(new Date().toLocaleDateString("en-US", { timeZone: "Asia/Seoul", year: "numeric" })),
+      ),
+    [atlas, scope, filters, focus, peer, members],
   );
-  const ai = analysis.data?.key === aiKey ? analysis.data : null;
-  const compare = useMemo(
-    () => (ai ? comparePapers(scope.matched, ai, filters) : null),
-    [scope, ai, filters],
-  );
-
-  const openAnalysis =
-    aiHome +
-    "&from=" +
-    from +
-    "&to=" +
-    to +
-    (type ? "&design=" + encodeURIComponent(type) : "") +
-    (ai?.focus ? "&concept=" + ai.focus : "") +
-    (ai?.peer ? "&with=" + ai.peer : "");
   const [source, setSource] = useState({});
   const evidence = useRef(null);
-  const tab = source.key === key ? source.tab : "text";
+  const tab = source.key === key && hasAI ? source.tab : "all";
   const setTab = (tab) => setSource({ key, tab });
   const jump = (tab) => {
     setTab(tab);
     evidence.current?.scrollIntoView({ block: "start" });
   };
   const maximum = Math.max(1, ...scope.years.values());
+  const overview = !focus && !path && !type;
+  const mix = new Map(scope.designs);
   return (
     <>
-      <section className="tm-strip" aria-label="Full-text coverage">
+      <section className="tm-strip" aria-label="Index coverage">
         <div>
-          <span>Full texts</span>
+          <span>Unique papers</span>
           <strong>{num(atlas.papers.length)}</strong>
-          <small>{num(atlas.tagged)} with terms</small>
+          <small>{num(atlas.tagged)} mapped</small>
         </div>
         <div>
-          <span>MeSH terms</span>
+          <span>Concepts</span>
           <strong>{num(atlas.vocabulary.length)}</strong>
-          <small>2+ paragraphs</small>
+          <small>{hasAI && text.data ? "MeSH + AI" : hasAI ? "AI only" : "MeSH only"}</small>
         </div>
         <div>
-          <span>AI study records</span>
-          <strong>{ai ? num(ai.structured) : "…"}</strong>
-          <small>{ai ? num(ai.indexed) + " indexed" : "Updating…"}</small>
+          <span>Study records</span>
+          <strong>{hasAI ? num(ai.data.index.docs.filter((d) => d[3]).length) : "—"}</strong>
+          <small>{hasAI ? num(ai.data.index.docs.length) + " AI indexed" : "Unavailable"}</small>
         </div>
         <div className="tm-trend">
           <span>
-            By year <b>{num(scope.matched.length)}</b>
+            Selection by year <b>{num(scope.matched.length)}</b>
           </span>
           <div className="tm-years">
             {atlas.years.map(([y]) => {
@@ -223,7 +228,7 @@ function Workspace({ data: { atlas, date }, refresh, refreshing }) {
                   type="button"
                   disabled={!n}
                   title={y + " · " + num(n) + " papers"}
-                  aria-label={y + "" + num(n) + " papers"}
+                  aria-label={y + " · " + num(n) + " papers"}
                   onClick={() => change({ since: y, until: y })}
                 >
                   <i style={{ height: (n ? Math.max(6, (n / maximum) * 100) : 0) + "%" }} />
@@ -273,7 +278,10 @@ function Workspace({ data: { atlas, date }, refresh, refreshing }) {
                   </small>
                   {options.slice(0, 12).map((t) => (
                     <button key={t.id} onClick={() => choose(t)}>
-                      {t.name}
+                      <span>
+                        {t.name}
+                        {t.id.startsWith("ai-") && <small className="tm-source">AI term</small>}
+                      </span>
                       <b>{num(t.n)}</b>
                     </button>
                   ))}
@@ -324,6 +332,9 @@ function Workspace({ data: { atlas, date }, refresh, refreshing }) {
         </button>
       </div>
       {params.has("term") && !focus && <p role="alert">Term unavailable. Showing the full map.</p>}
+      {focus && params.has("pair") && !peer && (
+        <p role="alert">Second term unavailable. Showing {focus.name} alone.</p>
+      )}
       {focus && (
         <div className="tm-selection">
           <button onClick={() => select(null)}>All terms</button>
@@ -348,37 +359,46 @@ function Workspace({ data: { atlas, date }, refresh, refreshing }) {
         <MapPanel {...{ map, path, focus, peer, choose, select, atlas, change, scope }} />
         <div className="tm-side">
           <div className="tm-card tm-selection-info">
-            <span className="atlas-eyebrow">{focus ? "SELECTION" : path ? "COMMUNITY" : "ALL PAPERS"}</span>
+            <span className="atlas-eyebrow">
+              {focus ? "SELECTION" : path ? "COMMUNITY" : overview ? "QUICK FILTERS" : "SELECTION"}
+            </span>
             <h2>
               {focus
                 ? focus.name + (peer ? " × " + peer.name : "")
                 : path
                   ? map.tree.breadcrumbs(path).at(-1).label
-                  : "Research papers"}
+                  : overview
+                    ? "Clinical evidence"
+                    : designName(type)}
             </h2>
-            <div className="tm-matches">
-              <button onClick={() => jump("text")}>
-                <strong>{num(scope.matched.length)}</strong>
-                <small>{focus ? "Text hits" : "Papers"}</small>
-              </button>
-              {(!path || focus) && (
-                <>
-                  <button onClick={() => jump("ai")} disabled={!compare}>
-                    <strong>{compare ? num(compare.ai.length) : "…"}</strong>
-                    <small>AI index</small>
+            {overview ? (
+              <div className="tm-matches">
+                {["rct", "meta_analysis", "guideline"].map((k) => (
+                  <button key={k} disabled={!mix.get(k)} onClick={() => change({ study: k })}>
+                    <strong>{num(mix.get(k) || 0)}</strong>
+                    <small>{designName(k)}</small>
                   </button>
-                  <button onClick={() => jump("common")} disabled={!compare}>
-                    <strong>{compare ? num(compare.common.length) : "…"}</strong>
-                    <small>In both</small>
-                  </button>
-                </>
-              )}
-            </div>
-            {(!path || focus) && !!compare?.ai.length && (
-              <Link to={openAnalysis}>
-                Open AI analysis <ArrowUpRight size={15} />
-              </Link>
+                ))}
+              </div>
+            ) : (
+              <div className="tm-matches">
+                <button onClick={() => jump("all")}>
+                  <strong>{num(scope.matched.length)}</strong>
+                  <small>Papers</small>
+                </button>
+                <button onClick={() => jump("indexed")} disabled={!hasAI}>
+                  <strong>{hasAI ? num(scope.indexed.length) : "—"}</strong>
+                  <small>AI indexed</small>
+                </button>
+                <button onClick={() => jump("detailed")} disabled={!hasAI}>
+                  <strong>{hasAI ? num(scope.detailed.length) : "—"}</strong>
+                  <small>Study details</small>
+                </button>
+              </div>
             )}
+            <button className="tm-jump" onClick={() => jump("all")}>
+              Review evidence <ArrowDown size={15} />
+            </button>
           </div>
           <Ranked
             key={[path, focus?.id, from, to, type].join("/")}
@@ -389,17 +409,18 @@ function Workspace({ data: { atlas, date }, refresh, refreshing }) {
           />
         </div>
       </div>
-      <Notice resource={analysis} label="AI analysis" />
-      <Evidence key={key} {...{ scope, focus, peer, compare, openAnalysis, path, tab, setTab, evidence }} />
+      <Patterns {...{ scope, trend, type, change, choose, peer, select }} />
+      <Evidence key={key} {...{ atlas, scope, focus, peer, members, tab, setTab, evidence, hasAI }} />
       <footer className="tm-footer">
         <div>
-          Term index {stamp(date)} · AI index {ai?.updated_at ? stamp(ai.updated_at) : "Updating…"}
+          MeSH {text.data?.date ? stamp(text.data.date) : "unavailable"} · AI{" "}
+          {ai.data?.date ? stamp(ai.data.date) : "unavailable"}
         </div>
         <button
-          disabled={refreshing || analysis.refreshing}
+          disabled={text.refreshing || ai.refreshing}
           onClick={() => {
-            refresh();
-            analysis.reload();
+            text.reload();
+            ai.reload();
           }}
         >
           <RefreshCw size={14} />
@@ -429,6 +450,7 @@ function Ranked({ scope, focus, peer, choose }) {
   const [page, setPage] = useState(0);
   const [q, setQ] = useState("");
   const list = useMemo(() => searchTerms(scope.ranked, q), [q, scope]);
+  const current = Math.min(page, Math.max(0, Math.ceil(list.length / 6) - 1));
   return (
     <section className="tm-card tm-ranked" aria-label="Term list">
       <div className="tm-heading">
@@ -449,9 +471,12 @@ function Ranked({ scope, focus, peer, choose }) {
         />
       </label>
       <div>
-        {list.slice(page * 6, page * 6 + 6).map((t) => (
+        {list.slice(current * 6, current * 6 + 6).map((t) => (
           <button className="tm-rank" key={t.id} aria-pressed={t.id === peer?.id} onClick={() => choose(t)}>
-            <strong>{t.name}</strong>
+            <strong>
+              {t.name}
+              {t.id.startsWith("ai-") && <small className="tm-source">AI term</small>}
+            </strong>
             <b>{num(t.n)}</b>
             <i>
               <span style={{ width: (100 * t.n) / (scope.rows.length || 1) + "%" }} />
@@ -462,18 +487,109 @@ function Ranked({ scope, focus, peer, choose }) {
       </div>
       <div className="tm-rank-foot">
         <span>{focus ? "Shared papers" : "Papers"}</span>
-        <PageButtons page={page} change={setPage} total={Math.ceil(list.length / 6)} />
+        <PageButtons page={current} change={setPage} total={Math.ceil(list.length / 6)} />
       </div>
     </section>
   );
 }
-function Evidence({ scope, focus, peer, compare, openAnalysis, path, tab, setTab, evidence }) {
+function Patterns({ scope, trend, type, change, choose, peer, select }) {
+  const [expanded, setExpanded] = useState(false);
+  const designs = scope.designs;
+  return (
+    <div className="tm-patterns">
+      <section className="tm-card" aria-label="Study mix">
+        <div className="tm-heading">
+          <h2>
+            <Layers3 size={18} />
+            Study mix
+          </h2>
+          {type ? (
+            <button className="tm-link" onClick={() => change({ study: null })}>
+              All designs
+            </button>
+          ) : (
+            <span>{num(scope.matched.length)} papers</span>
+          )}
+        </div>
+        <p>Filter the map by study design</p>
+        <div className="tm-mix">
+          {designs.slice(0, expanded ? undefined : 4).map(([k, n]) => {
+            const pct = (n * 100) / scope.matched.length;
+            return (
+              <button
+                key={k}
+                aria-pressed={k === type}
+                onClick={() => change({ study: k === type ? null : k })}
+              >
+                <span>{designName(k)}</span>
+                <i>
+                  <span style={{ width: pct + "%" }} />
+                </i>
+                <b>{num(n)}</b>
+                <small>{pct < 1 ? "<1" : Math.round(pct)}%</small>
+              </button>
+            );
+          })}
+        </div>
+        {!designs.length && <p>No studies in this selection.</p>}
+        {designs.length > 4 && (
+          <button className="tm-link" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
+            {expanded ? "Show fewer" : "View all " + designs.length + " designs"}
+          </button>
+        )}
+      </section>
+      <section className="tm-card" aria-label="Rising topics">
+        <div className="tm-heading">
+          <h2>
+            <TrendingUp size={19} />
+            Gaining share
+          </h2>
+          {trend && (
+            <span>
+              {trend.earlier} → {trend.later}
+            </span>
+          )}
+        </div>
+        {trend ? (
+          <>
+            <p>
+              Share of selected papers · {num(trend.n[0])} → {num(trend.n[1])} papers
+            </p>
+            <div className="tm-gainers">
+              {trend.terms.map(({ t, prev, now, delta }) => (
+                <button
+                  key={t.id}
+                  onClick={() => (peer ? select(t) : choose(t))}
+                  title={t.name + " · " + prev + " of " + trend.n[0] + " → " + now + " of " + trend.n[1]}
+                >
+                  <strong>{t.name}</strong>
+                  <span>
+                    {num(prev)} → {num(now)}
+                  </span>
+                  <b>+{delta.toFixed(delta < 1 ? 2 : 1)} pp</b>
+                </button>
+              ))}
+            </div>
+            {!trend.terms.length && <p>No increases meeting the display threshold.</p>}
+            <small>Percentage point change · At least 3 papers in the later period</small>
+          </>
+        ) : (
+          <p className="tm-empty-trend">
+            Select a wider range with papers in each year. This comparison uses up to six past calendar years.
+          </p>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function Evidence({ atlas, scope, focus, peer, members, tab, setTab, evidence, hasAI }) {
   const [page, setPage] = useState(0);
   useEffect(() => setPage(0), [tab]);
   const tabs = [
-    ["text", focus ? "Text matches" : path ? "Group papers" : "All papers", scope.matched],
-    ["ai", "AI index", compare?.ai],
-    ["common", "In both", compare?.common],
+    ["all", "All papers", scope.matched],
+    ["indexed", "AI indexed", hasAI ? scope.indexed : null],
+    ["detailed", "With study details", hasAI ? scope.detailed : null],
   ];
   const rows = tabs.find((t) => t[0] === tab)[2];
   const current = Math.min(page, Math.max(0, Math.ceil((rows?.length || 0) / 5) - 1));
@@ -500,16 +616,12 @@ function Evidence({ scope, focus, peer, compare, openAnalysis, path, tab, setTab
       <div className="tm-heading">
         <h2>
           <BookOpen size={20} />
-          {focus ? focus.name + (peer ? " × " + peer.name : "") : "Papers"}
+          {focus ? focus.name + (peer ? " × " + peer.name : "") : "Evidence"}
         </h2>
-        {(!path || focus) && !!compare?.ai.length && (
-          <Link to={openAnalysis}>
-            Explore AI map <ArrowUpRight size={16} />
-          </Link>
-        )}
+        <span>Newest publication year first</span>
       </div>
       <div className="tm-compare">
-        {(path && !focus ? tabs.slice(0, 1) : tabs).map(([k, label, docs]) => (
+        {tabs.map(([k, label, docs]) => (
           <button
             key={k}
             disabled={!docs}
@@ -519,19 +631,21 @@ function Evidence({ scope, focus, peer, compare, openAnalysis, path, tab, setTab
               setPage(0);
             }}
           >
-            {label} <b>{docs ? num(docs.length) : "…"}</b>
+            {label} <b>{docs ? num(docs.length) : "—"}</b>
           </button>
         ))}
       </div>
       <details>
-        <summary>How it works</summary>
+        <summary>How papers are counted</summary>
         <p>
-          Text matches require a MeSH term in at least two paragraphs. AI concepts are extracted independently
-          and can include abbreviations defined in the paper. Overlap is counted by PMID.
+          Each PMID counts once. MeSH requires a term in at least two paragraphs. AI terms join MeSH by
+          verified identifier. Unmatched terms keep a separate identity. A combined match can use a different
+          source for each term.
         </p>
         <p>
-          Circle area shows paper count. Lines show papers shared by two terms or communities. Co-occurrence
-          does not establish a treatment effect.
+          AI indexed and study details describe coverage of the selected papers. The badge on each paper shows
+          how it matched. Trends reflect the indexed collection and can change with coverage. Shared papers
+          alone cannot establish treatment effects.
         </p>
       </details>
       <Notice resource={papers} label="Papers" />
@@ -542,7 +656,8 @@ function Evidence({ scope, focus, peer, compare, openAnalysis, path, tab, setTab
             key={p.pmid}
             p={p}
             paper={papers.data.byId.get(p.pmid)}
-            deep={compare?.aiById.get(p.pmid)?.structured}
+            deep={p.structured}
+            source={provenance(p, atlas, focus, peer, members)}
           />
         ))}
       <PageButtons page={current} change={setPage} total={Math.ceil((rows?.length || 0) / 5)} />
@@ -550,7 +665,7 @@ function Evidence({ scope, focus, peer, compare, openAnalysis, path, tab, setTab
   );
 }
 
-function Paper({ p, paper, deep }) {
+function Paper({ p, paper, deep, source }) {
   const [open, setOpen] = useState(false);
   const location = useLocation();
   const returnTo = location.pathname + location.search;
@@ -558,7 +673,8 @@ function Paper({ p, paper, deep }) {
     <article className="tm-paper">
       <div>
         <small>
-          {p.year} · {paper?.journal || designName(p.design)} · PMID {p.pmid}
+          <span className="tm-source">{source}</span> {p.year} · {designName(p.design)}{" "}
+          {paper?.journal && "· " + paper.journal} · PMID {p.pmid}
         </small>
         <h3>
           <Link to={"/papers/" + p.pmid + "?" + new URLSearchParams({ returnTo })} state={{ returnTo }}>
@@ -566,6 +682,14 @@ function Paper({ p, paper, deep }) {
           </Link>
         </h3>
       </div>
+      {p.ai && (
+        <Link
+          className="tm-link"
+          to={citations + "&concept=" + p.pmid + "&returnTo=" + encodeURIComponent(returnTo)}
+        >
+          Citations
+        </Link>
+      )}
       {deep && (
         <button aria-expanded={open} onClick={() => setOpen(!open)}>
           Study details <ChevronDown size={15} />

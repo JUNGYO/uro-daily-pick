@@ -404,10 +404,17 @@ export default function ResearchAtlas() {
             <p>Research connections from concepts found in full texts.</p>
           </div>
           <nav className="atlas-tabs" aria-label="Insights views">
-            <Link to="/insights">All texts</Link>
-            <Link aria-current="page" to="/insights?view=knowledge">
+            <Link to="/insights">Research map</Link>
+            <Link
+              aria-current="page"
+              to={
+                relation === "citations"
+                  ? "/insights?view=knowledge&relation=citations"
+                  : "/insights?view=knowledge"
+              }
+            >
               <Network size={17} />
-              AI analysis
+              {relation === "citations" ? "Citations" : "Concept details"}
             </Link>
             <Link to="/insights?view=activity">My activity</Link>
           </nav>
