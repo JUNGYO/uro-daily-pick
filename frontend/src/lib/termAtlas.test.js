@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { makeAtlas, analyze, searchTerms, comparePapers } from "./termAtlas";
+import { makeAtlas, analyze, searchTerms, provenance, risingTerms } from "./termAtlas";
 const atlas = makeAtlas({
   terms: [
     ["Prostate Cancer", "M0017834", "C"],
@@ -25,24 +25,68 @@ it("keeps the full denominator, rare terms, future dates and unique document cou
   expect(searchTerms(s.ranked, "전립선암")[0].id).toBe(a.id);
   expect(searchTerms(s.ranked, "Term 109")[0].n).toBe(1);
 });
-it("keeps all neighbors when selecting a pair and compares independent sets by PMID", () => {
+it("keeps all neighbors when selecting a pair without changing the focus list", () => {
   const sel = { ...f, from: 2026, type: "rct" };
   const s = analyze(atlas, sel, a, b);
   expect(s.ranked).toEqual(analyze(atlas, sel, a).ranked);
   expect(s.matched.map((p) => p.pmid)).toEqual(["1", "5"]);
-  const diff = comparePapers(
-    s.matched,
+});
+it("joins before projection by stable identifiers and preserves exact hit provenance", () => {
+  const data = makeAtlas(
     {
+      terms: [
+        ["Cancer", "M0017834", "C"],
+        ["PSA", "M0026444", "D"],
+      ],
       docs: [
-        ["1", 2026, "rct", true],
-        ["9", 2026, "rct", true],
-        ["4", 2025, "rct", true],
+        ["1", 2024, "review", [0]],
+        ["2", 2025, "rct", [0, 1]],
+        ["4", 2024, "rct", []],
       ],
     },
-    sel,
+    {
+      docs: [
+        ["1", 2025, "rct", true],
+        ["2", 2025, "rct", false],
+        ["3", 2025, "review", true],
+      ],
+      entities: [
+        ["a", "M0017834", "Prostatic Neoplasms", ["2", "3"]],
+        ["b", "M0026444", "PSA", ["1", "2", "3"]],
+        ["c", null, "PSA", ["1", "1"]],
+      ],
+    },
   );
-  expect(diff.ai).toHaveLength(2);
-  expect(diff.common.map((p) => p.pmid)).toEqual(["1"]);
+  const [x, y, z] = data.vocabulary;
+  expect(z.id).toBe("ai-c");
+  expect(searchTerms(data.vocabulary, "Prostatic Neoplasms")).toEqual([x]);
+  expect(data.papers).toHaveLength(4);
+  const scope = analyze(data, f, x, y);
+  expect(scope.matched.map((p) => provenance(p, data, x, y))).toEqual(["Combined", "Both indexes", "AI"]);
+  expect(scope.detailed.map((p) => p.pmid)).toEqual(["1", "3"]);
+  expect(scope.designs).toEqual([
+    ["rct", 2],
+    ["review", 1],
+  ]);
+  expect(analyze(data, { ...f, type: "rct" }, x, y).matched.map((p) => p.pmid)).toEqual(["1", "2"]);
+  expect(analyze(data, f, z).matched.length).toBe(1);
+});
+it("compares shares over observed complete years only", () => {
+  const data = makeAtlas({
+    terms: [["Cancer", "M0017834", "C"]],
+    docs: Array.from({ length: 10 }, (_, i) => [
+      String(i),
+      2023 + Math.floor(i / 4),
+      "rct",
+      i >= 4 ? [0] : [],
+    ]),
+  });
+  const scope = analyze(data, f);
+  const compare = (year) => risingTerms(data, scope, { ...f, from: 2023 }, null, null, null, year);
+  expect(compare(2024)).toBeNull();
+  expect(compare(2025).n).toEqual([4, 4]);
+  expect(compare(2025).terms[0].delta).toBe(100);
+  expect(compare(2027)).toBeNull();
 });
 it("does not invent edges or re-open an empty selection", () => {
   const s = analyze(atlas, { ...f, from: 2027 }, a, b);

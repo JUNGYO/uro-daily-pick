@@ -199,8 +199,8 @@ function PersonalInsights() {
       <div className="p-4 sm:p-6 max-w-[800px] mx-auto">
         <h1 className="text-[1.111rem] font-bold text-text1 mb-5">Research Insights</h1>
         <nav className="knowledge-nav">
-          <Link to="/insights">All texts</Link>
-          <Link to="/insights?view=knowledge">AI analysis</Link>
+          <Link to="/insights">Research map</Link>
+          <Link to="/insights?view=knowledge&relation=citations">Citations</Link>
         </nav>
         <div className="insights-controls">
           <label>

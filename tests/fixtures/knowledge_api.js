@@ -45,6 +45,18 @@ export function knowledgeRpc(name, args, scenario, papers) {
       .map((ids,i)=>[String(12345670+i),String(2026-i),i%2?"review":"rct",ids]);
     return {data:{generated_at:"2026-01-01T00:00:00Z",revision:"fixture",index:args.p_known?null:{terms,docs}},error:null};
   }
+  if(name === "reader_atlas_memberships") {
+    if(scenario==="atlas-ai-offline")return {error:{message:"Index unavailable"}};
+    return {data:{revision:"ai-test",index:args.p_known?null:{
+      updated_at:"2026-01-01T00:00:00Z",
+      docs:[["12345670",2026,"rct",true],["12345671",2025,"review",false],["12345679",2025,"review",true]],
+      entities:[
+        ["a".repeat(24),"M0017834","Prostate Cancer",["12345670","12345679"]],
+        ["b".repeat(24),"M0026444","PSA",["12345670","12345671","12345679"]],
+        ["c".repeat(24),null,"Free PSA ratio",["12345671","12345679"]]
+      ]
+    }},error:null};
+  }
   if(name === "reader_term_analysis") return {data:{
     focus:args.p_focus?"a".repeat(24):null, peer:args.p_peer?"b".repeat(24):null,
     indexed:2,structured:2,updated_at:"2026-01-01T00:00:00Z",

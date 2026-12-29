@@ -13,6 +13,7 @@ export function useTermMap(atlas, filters, date) {
     let worker,
       active = true;
     setFailed(null);
+    setResult(null);
     const prepare = async () => {
       const papers = atlas.papers.filter((p) => inScope(p, filters));
       const index = atlas.vocabulary.map((t) => ({ id: t.id, label: t.name, paper_ids: [], kind: "term" }));
@@ -31,12 +32,17 @@ export function useTermMap(atlas, filters, date) {
             nodes,
             filters,
             updated_at: date,
-            matched_documents: papers.length,
+            matched_documents: papers.filter((p) => p.ids.length).length,
             indexed_documents: atlas.papers.length,
           },
           hierarchy,
         );
-        setResult({ filters, tree });
+        setResult({
+          filters,
+          atlas,
+          tree,
+          records: new Set(papers.filter((p) => p.structured).map((p) => p.pmid)),
+        });
       };
       if (nodes.length <= 80) return complete(nodes.map((_, i) => i));
       if (typeof Worker !== "undefined" && import.meta.url) {
@@ -60,7 +66,8 @@ export function useTermMap(atlas, filters, date) {
     };
   }, [atlas, filters, date, retry]);
   return {
-    tree: result?.filters === filters ? result.tree : null,
+    tree: result?.filters === filters && result.atlas === atlas ? result.tree : null,
+    records: result?.records,
     failed: failed === filters,
     retry: () => setRetry((n) => n + 1),
   };
@@ -75,10 +82,13 @@ export function MapPanel({ map, path, focus, peer, choose, select, atlas, change
     // Never include membership arrays in a downloaded map.
     return {
       ...view,
-      nodes: view.nodes.map(({ paper_ids, ...node }) => node),
+      nodes: view.nodes.map(({ paper_ids, ...node }) => ({
+        ...node,
+        records: paper_ids.reduce((n, id) => n + Number(map.records.has(id)), 0),
+      })),
       selected_documents: scope.matched.length,
     };
-  }, [tree, path, focus, peer, minimum, scope]);
+  }, [tree, path, focus, peer, minimum, scope, map.records]);
   const drill = (group) => change({ group, term: null, pair: null });
   if (!tree)
     return (

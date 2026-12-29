@@ -18,7 +18,7 @@ const activate = (event, callback) => {
   }
 };
 const nodeDescription = (node) =>
-  `${node.label}, ${isConceptGroup(node) ? `${number(node.concept_count)} concepts, ` : ""}${number(node.document_count)} papers, ${node.kind === "term" ? "MeSH term" : CATEGORY_LABELS[node.kind] || "Unclassified"}${isConceptGroup(node) ? ". Open group" : ""}`;
+  `${node.label}, ${isConceptGroup(node) ? `${number(node.concept_count)} concepts, ` : ""}${number(node.document_count)} papers${node.records ? ", " + number(node.records) + " with study details" : ""}, ${node.kind === "term" ? (node.id.startsWith("ai-") ? "AI term" : "MeSH concept") : CATEGORY_LABELS[node.kind] || "Unclassified"}${isConceptGroup(node) ? ". Open group" : ""}`;
 
 export default function ConceptAtlas({
   data,
@@ -381,8 +381,8 @@ export default function ConceptAtlas({
                           ? active
                             ? 0.85
                             : highlighted
-                              ? 0.05
-                              : 0.19
+                              ? 0.07
+                              : 0.24
                           : highlighted && !active
                             ? 0.1
                             : active
@@ -460,6 +460,18 @@ export default function ConceptAtlas({
                       stroke={active ? "#152b4b" : "#fff"}
                       strokeWidth={active ? 3 : 1.5}
                     />
+                    {point.records > 0 && point.r >= 7 && (
+                      <circle
+                        className="tm-record-dot"
+                        aria-hidden="true"
+                        cx={point.x + point.r * 0.72}
+                        cy={point.y - point.r * 0.72}
+                        r="4.25"
+                        fill="#af6010"
+                        stroke="#fff"
+                        strokeWidth="1.5"
+                      />
+                    )}
                     {group && point.r > 16 && (
                       <text
                         className="concept-atlas-group-count"
@@ -505,6 +517,7 @@ export default function ConceptAtlas({
             <span>
               {isConceptGroup(hoveredNode) ? `${number(hoveredNode.concept_count)} concepts · ` : ""}
               {number(hoveredNode.document_count)} papers
+              {hoveredNode.records > 0 && " · " + number(hoveredNode.records) + " with study details"}
             </span>
           </p>
         ) : inspectedEdge ? (
@@ -533,6 +546,11 @@ export default function ConceptAtlas({
         )}
       </div>
       <div className="concept-atlas-legend">
+        {nodes.some((n) => n.records > 0 && n.document_count) && (
+          <span>
+            <i style={{ background: "#af6010" }} /> Study details available
+          </span>
+        )}
         {communities ? (
           <span>Color follows a co-occurrence community</span>
         ) : (
@@ -554,8 +572,9 @@ export default function ConceptAtlas({
         <summary>What this map represents</summary>
         {data.termIndex ? (
           <p>
-            Groups reflect terms found in the same papers. Each label names one frequent member. Open a group
-            to explore all its terms. Papers can belong to multiple groups.
+            MeSH matches and AI concepts share one map. Circle area counts unique papers. Lines connect
+            concepts found in the same papers. Open a ring to explore all members. Hover or focus for study
+            detail counts, including small circles without a marker.
           </p>
         ) : communities ? (
           <>
