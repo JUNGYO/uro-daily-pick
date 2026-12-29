@@ -108,3 +108,32 @@ publication. A cloud outage retains the outbox; a stopped local host leaves prev
 published wiki/search/map readable. Original reading still depends on the existing
 authenticated original service. No full-corpus completion or throughput promise is
 implied by deploying this pipeline.
+
+## Numerical results and study timeline
+
+The local worker records separate reason counts for rejected facts and estimates. A
+fragment with rejected estimates and no accepted result gets at most one targeted
+inference retry within the existing budget. The original concepts and findings
+survive an unavailable retry. One in four scheduling turns prioritizes comparative
+study labels, after current checkpoints. This ordering does not rate study quality.
+
+The local ratio pass also reads explicit Results and Findings sections. A single
+labelled ratio with a level and interval must be tied to one endpoint in the sentence
+or to an explicit outcome row and a corresponding ratio header. It skips ambiguous
+statements, citation cues and inconsistent bounds. An attached p-value preserves
+its reported operator. Missing arm, population, timing and adjustment information
+stays missing. These are unreviewed machine extractions. Check the linked original
+for attribution, reference groups and interpretation.
+
+Run `scripts/recheck_results.py --state-dir <archive>` to preview additions on
+acknowledged scientific records. The optional `--publish` flag stages an updated
+revision only after rechecking the original, catalog identity and current outbox
+revision. The existing worker sends deferred revisions. Apply the scientific
+result evidence migration before enabling this update. Counts refer to distinct
+papers, except where the interface explicitly counts numerical estimates.
+
+Selecting a topic shows publication years, trial and meta-analysis labels and
+papers with extracted results. The reading shortcuts show the earliest and latest
+matching trial or meta-analysis with results using year and PMID. Coverage gaps
+describe the index. The ratio plot requires identical extracted context and explicit
+adjustment, and displays no pooled estimate or automatic judgment of agreement.

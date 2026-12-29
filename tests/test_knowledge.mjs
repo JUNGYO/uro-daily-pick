@@ -51,17 +51,21 @@ try {
  const fact={id:'f'.repeat(24),field:'sample_size',value:'195 men',locations:['p-0000000']};
  const numerical={id:'e'.repeat(24),measure:'HR',estimate:'0.70',ci_low:'0.50',ci_high:'0.90',ci_level:'95',outcome:'recurrence',population:'195 men',comparison:null,timepoint:'12 months',unit:null,adjustment:'adjusted',locations:['p-0000000']};
  const science={version:'scientific-v1',pmid:'12345',title:'Original',content_hash:hash,bibliography:bib,facts:[fact],results:[numerical],terminology:[],registry_mentions:[],provenance:{model:'Fixture',recipe:'scientific-v1',extracted_at:'2026-10-08T03:00:00Z',validation:'source_checked',review_status:'unreviewed',chunks:2,rejected_candidates:1},coverage:{facts_total:1,results_total:1,facts_published:1,results_published:1}};
- const publishScience=(value= science,key=token)=>scalar('SELECT public.publish_scientific_knowledge($1,$2,$3,$4) v',[worker,key,revision,value]);
+ const publishScience=(value= science,key=token)=>scalar('SELECT public.publish_scientific_knowledge($1,$2,$3,$4) v',[worker,key,value.results?.[0]?.p_value?'c'.repeat(64):revision,value]);
  await assert.rejects(()=>publishScience(science,'bad'),{code:'42501'});
  await assert.rejects(()=>publishScience({...science,content_text:'raw original'}));
  await assert.rejects(()=>publishScience({...science,facts:[{...fact,quote:'raw original'}]}));
+ for(const extra of [{p_value:'<1.1'},{p_value:'0.2'},{p_value:null},{origin:'guess'},{quote:'forbidden'}])
+  await assert.rejects(()=>publishScience({...science,results:[{...numerical,...extra}]}));
  await assert.rejects(()=>publishScience({...science,results:[{...numerical,ci_low:'0.80'}]}));
  await assert.rejects(()=>publishScience({...science,results:[{...numerical,locations:['p-9999999']}]}));
  await assert.rejects(()=>publishScience({...science,provenance:{...science.provenance,review_status:'human_reviewed'}}));
  await publishScience();await publishScience();
+ await publishScience({...science,results:[{...numerical,p_value:'<.001',origin:'results_passage'}]});
  const mergedReferences=await scalar("SELECT public.knowledge_network('{\"relation\":\"citations\"}') v");
  assert.equal(mergedReferences.coverage.reference_identifiers,2,'Retain original-reference supplements without duplicating PubMed identifiers');
  const scienceDetail=await scalar('SELECT public.knowledge_paper($1) v',['12345']);
+ assert.equal(scienceDetail.science.results[0].p_value,'<.001');
  assert.equal(scienceDetail.science.results[0].estimate,'0.70');assert.equal(scienceDetail.science.bibliography.dates[0].date,'2024');
  assert.equal(scienceDetail.science.provenance.review_status,'unreviewed');
  await db.exec(`RESET ROLE; UPDATE public.papers SET journal='Urology',study_type='RCT' WHERE id=1;

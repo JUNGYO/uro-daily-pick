@@ -20,6 +20,7 @@ import { useRefreshingResource as useData } from "../lib/useRefreshingResource";
 import { ScientificRecord } from "../components/KnowledgeEvidence";
 import { analyze, makeAtlas, searchTerms, provenance, risingTerms, reviewOverrides } from "../lib/termAtlas";
 import { TopicPanel, Movers, Coverage } from "./TopicPanels";
+import { StudyHistory } from "./StudyHistory";
 import { Comparison } from "./ResultComparison";
 import { useTermMap, MapPanel } from "./TermMap";
 import "../knowledge.css";
@@ -115,17 +116,27 @@ function ReaderMap() {
   // Fetch only conflicting review tags, in parallel with both indexes.
   const reviews = useData(
     async () => {
-      const rows = await allRows(() =>
-        supabase
-          .from("papers")
-          .select("pmid,publication_types,mesh_terms")
-          .eq("study_type", "rct")
-          .or(
-            'publication_types.cs.["Review"],publication_types.cs.["Systematic Review"],publication_types.cs.["Meta-Analysis"]',
-          )
-          .order("pmid"),
-      );
-      return reviewOverrides(rows);
+      const fetchReviews = () =>
+        allRows(() =>
+          supabase
+            .from("papers")
+            .select("pmid,publication_types,mesh_terms")
+            .eq("study_type", "rct")
+            .or(
+              'publication_types.cs.["Review"],publication_types.cs.["Systematic Review"],publication_types.cs.["Meta-Analysis"]',
+            )
+            .order("pmid"),
+        );
+      try {
+        return reviewOverrides(await fetchReviews());
+      } catch (err) {
+        if (
+          !/timeout|timed out|500|failed to fetch|networkerror|load failed/i.test(String(err?.message || err))
+        )
+          throw err;
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        return reviewOverrides(await fetchReviews());
+      }
     },
     [],
     900000,
@@ -230,7 +241,16 @@ function Workspace({ atlas, text, ai, reviews }) {
   );
   const evidence = useRef(null);
   const requested = params.get("evidence");
-  const tab = hasAI && ["indexed", "detailed", "results"].includes(requested) ? requested : "all";
+  const tab =
+    requested === "trials" ||
+    (hasAI && ["indexed", "detailed", "results", "missing", "unindexed"].includes(requested))
+      ? requested
+      : "all";
+  const [selection, setSelection] = useState(null);
+  const inspect = (ids) => {
+    setSelection({ key, ids });
+    jump("results");
+  };
   const setTab = (name) => change({ evidence: name === "all" ? null : name });
   const jump = (tab) => {
     setTab(tab);
@@ -427,6 +447,12 @@ function Workspace({ atlas, text, ai, reviews }) {
           </small>
         </div>
       </section>
+      {focus && (
+        <StudyHistory
+          key={"history:" + key}
+          {...{ scope, filters, hasAI, designName, change, jump, inspect }}
+        />
+      )}
       <div className="tl-primary">
         <TopicPanel
           key={key}
@@ -457,7 +483,11 @@ function Workspace({ atlas, text, ai, reviews }) {
         <Coverage {...{ scope, type, change, hasAI, designName }} showResults={() => jump("results")} />
         <Ranked key={[path, focus?.id, from, to, type].join("/")} {...{ scope, focus, peer, choose }} />
       </div>
-      <Evidence key={key} {...{ atlas, scope, focus, peer, members, tab, setTab, evidence, hasAI }} />
+      <Evidence
+        key={key}
+        requestedSelection={selection?.key === key ? selection : null}
+        {...{ atlas, scope, focus, peer, members, tab, setTab, evidence, hasAI }}
+      />
       <footer className="tm-footer">
         <div>
           {num(atlas.tagged)} mapped papers · {num(atlas.vocabulary.length)} concepts · MeSH{" "}
@@ -541,10 +571,16 @@ function Ranked({ scope, focus, peer, choose }) {
     </section>
   );
 }
-function Evidence({ atlas, scope, focus, peer, members, tab, setTab, evidence, hasAI }) {
+function Evidence({ requestedSelection, atlas, scope, focus, peer, members, tab, setTab, evidence, hasAI }) {
   const [page, setPage] = useState(0);
   useEffect(() => setPage(0), [tab]);
   const [pinned, setPinned] = useState([]);
+  useEffect(() => {
+    if (requestedSelection) {
+      setPinned(requestedSelection.ids);
+      setPage(0);
+    }
+  }, [requestedSelection]);
   const available = new Set(scope.results.map((p) => p.pmid));
   const selected = pinned.filter((id) => available.has(id));
   const toggle = (id) =>
@@ -555,6 +591,15 @@ function Evidence({ atlas, scope, focus, peer, members, tab, setTab, evidence, h
     ["detailed", "Study details", hasAI ? scope.detailed : null],
     ["results", "Reported results", hasAI ? scope.results : null],
   ];
+  if (tab === "missing")
+    tabs.push(["missing", "Details without results", scope.detailed.filter((p) => !p.resultCount)]);
+  if (tab === "unindexed") tabs.push(["unindexed", "Outside AI index", scope.matched.filter((p) => !p.ai)]);
+  if (tab === "trials")
+    tabs.push([
+      "trials",
+      "RCTs & meta-analyses",
+      scope.matched.filter((p) => p.design === "rct" || p.design === "meta_analysis"),
+    ]);
   const rows = tabs.find((t) => t[0] === tab)[2];
   const current = Math.min(page, Math.max(0, Math.ceil((rows?.length || 0) / 5) - 1));
   const pageRows = rows?.slice(current * 5, current * 5 + 5) || [];
@@ -584,7 +629,7 @@ function Evidence({ atlas, scope, focus, peer, members, tab, setTab, evidence, h
         </h2>
         <span>Newest publication year first</span>
       </div>
-      <div className="tm-compare">
+      <div className={"tm-compare" + (tabs.length > 4 ? " th-extra" : "")}>
         {tabs.map(([k, label, docs]) => (
           <button
             key={k}

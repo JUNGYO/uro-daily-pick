@@ -19,10 +19,11 @@ export function ratioAxis(results) {
   const ref = results[0];
   if (
     !ratioMeasures.includes(norm(ref.measure)) ||
+    !["adjusted", "unadjusted"].includes(norm(ref.adjustment)) ||
     !keys.every(
       (key) =>
         !["", "unknown", "unspecified", "not reported", "not extracted", "na", "n/a"].includes(
-          norm(ref[key]),
+          norm(ref[key]).replaceAll("_", " "),
         ) && results.every((r) => norm(r[key]) === norm(ref[key])),
     )
   )
@@ -32,7 +33,7 @@ export function ratioAxis(results) {
       (r) =>
         norm(r.unit) === norm(ref.unit) &&
         +r.ci_level > 0 &&
-        +r.ci_level <= 100 &&
+        +r.ci_level < 100 &&
         [+r.ci_low, +r.estimate, +r.ci_high].every((n) => Number.isFinite(n) && n > 0) &&
         +r.ci_low <= +r.estimate &&
         +r.estimate <= +r.ci_high,
@@ -43,6 +44,15 @@ export function ratioAxis(results) {
   return (v) => 50 + (45 * Math.log(+v)) / bound;
 }
 
+export function directionNote(results) {
+  if (!ratioAxis(results)) return null;
+  const low = results.some((r) => +r.estimate < 1);
+  const high = results.some((r) => +r.estimate > 1);
+  if (!(low && high)) return null;
+  return results.some((r) => +r.ci_high < 1) && results.some((r) => +r.ci_low > 1)
+    ? "Intervals fall on opposite sides of 1. Check reference groups and populations before interpreting this difference."
+    : "Estimates point in different directions. At least one interval includes 1. This alone does not show conflicting evidence.";
+}
 export function Comparison({ ids, toggle, clear, first, chooseFirst }) {
   return (
     <section className="tl-compare" aria-label="Compare results">
@@ -139,12 +149,19 @@ function Records({ ids, toggle }) {
                     <b>
                       {result.measure} {result.estimate} {result.unit}
                     </b>
+                    {result.origin && (
+                      <small>
+                        {result.origin === "results_table" ? "Results table" : "Results passage"} · Machine
+                        extracted
+                      </small>
+                    )}
                     {result.ci_low != null && result.ci_high != null && (
                       <span>
                         {result.ci_level != null ? result.ci_level + "% " : ""}CI {result.ci_low}–
                         {result.ci_high}
                       </span>
                     )}
+                    {result.p_value && <span>p {result.p_value}</span>}
                   </div>
                   <dl>
                     {[
@@ -186,6 +203,7 @@ function Records({ ids, toggle }) {
               </span>
             </div>
           ))}
+          {directionNote(results) && <p className="th-direction">{directionNote(results)}</p>}
           <p>
             Log scale · center line at 1. Matching labels only. Check methods and overlapping populations. No
             pooled estimate.

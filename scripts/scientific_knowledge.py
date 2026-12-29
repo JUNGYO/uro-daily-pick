@@ -4,6 +4,7 @@ Verbatim evidence and extraction history stay local. Only short structured field
 derived results, bibliographic identifiers and source locators are published.
 """
 from datetime import date, datetime, timezone
+from collections import Counter
 from decimal import Decimal, InvalidOperation
 import hashlib
 import json
@@ -23,6 +24,11 @@ Value is a short exact English phrase from its evidence quote (max 160 character
 Use distinct facts for distinct cohorts, arms or follow-up times. Do not collapse them.
 Results: only this article's explicitly reported numerical results. Copy outcome, population,
 comparison, timepoint and unit as short EXACT source phrases; use null when not stated.
+Prioritize adjusted HR, OR, RR with their own stated CI and outcome. In Results or Findings,
+copy the entire relevant clause. For tables quote the header AND the matching row, never
+mix columns. Preserve direction and arms together. Do not use a reference or discussion
+of a previous study. If only the outcome and estimate are supported, leave optional
+context null. Never copy a p-value as an estimate.
 Measure is HR/RR/OR/MD/SMD/AUC/sensitivity/specificity/proportion/rate/other.
 Estimate and CI values are numeric strings exactly as printed, without percent signs or commas.
 CI low/high/level must all be null when no confidence interval is explicitly reported.
@@ -79,7 +85,10 @@ def numeric(value, source):
         return None
     if not isinstance(value, str) or not re.fullmatch(r"-?(?:\d{1,12})(?:\.\d{1,10})?", value):
         raise ValueError("Invalid result number")
-    if not re.search(r"(?<![\d.])" + re.escape(value) + r"(?![\d.])", source.replace(',', '')):
+    # Only thousands separators are removable. Keep decimal boundaries and
+    # distinguish a negative sign from the separator in a confidence interval.
+    source = re.sub(r'(?<=\d),(?=\d{3}(?:\D|$))', '', source).replace('−', '-')
+    if not re.search(r"(?<![\w.])(?<!^[-])(?<![^\d]-)" + re.escape(value) + r"(?!\d|\.\d|[eE][+-]?\d)", source):
         raise ValueError("Result number absent from quoted evidence")
     return Decimal(value)
 
@@ -124,7 +133,7 @@ def validate(value, blocks):
     return value
 
 
-def accepted(value, blocks):
+def accepted(value, blocks, reasons=None):
     """Reject individual unsupported candidates; keep explicit rejected counts locally."""
     if not isinstance(value, dict) or set(value) != {'facts','results'} or any(not isinstance(value[k],list) for k in value):
         raise ValueError('Invalid scientific extraction')
@@ -137,9 +146,139 @@ def accepted(value, blocks):
             try:
                 validate({'facts': [item] if key == 'facts' else [], 'results': [item] if key == 'results' else []}, blocks)
                 result[key].append(item)
-            except (ValueError, TypeError, KeyError, InvalidOperation):
+            except (ValueError, TypeError, KeyError, InvalidOperation) as error:
+                if reasons is not None:
+                    reason = str(error) if type(error) is ValueError else 'Invalid candidate shape'
+                    reasons[key + ':' + reason] += 1
                 rejected += 1
     return result, rejected
+
+
+
+# A bounded second pass over original blocks, independent of the model's result limit.
+# Keep QUOTES in local checkpoints only. Every addition must have a single explicit
+# ratio and CI in the same sentence or one unambiguous row under a matching header.
+PASS_VERSION = 'ratio-ci-1'
+_NUM = r'(?:\d{1,12}(?:\.\d{1,10})?)'
+_RATIO = r'(?P<adjustment>(?i:unadjusted|adjusted)\s+)?(?P<label>HR|RR|OR|(?i:hazard ratio|risk ratio|relative risk|odds ratio))'
+_LEVEL = r'(?P<level>\d{1,2}(?:\.\d+)?)\s*%\s*(?i:CI\b|confidence interval\b)'
+_RANGE = r'(?P<low>'+_NUM+r')\s*(?:[-–—−]|(?i:to)|,\s+)\s*(?P<high>'+_NUM+r')(?![\d%]|\.\d|[eE][-+]?\d)'
+_PAIR = r'(?P<estimate>'+_NUM+r')[\s,;:(\[]+'
+_EFFECT = re.compile(r'(?<![\w-])'+_RATIO+r'\b\s*(?:(?i:was|of)\s+|[=:,]\s*)?'+_PAIR+
+                     _LEVEL+r'[\s,;:=\[(]*'+_RANGE)
+_HEADER = re.compile(_RATIO+r'\s*[\[(]'+_LEVEL+r'[\])]')
+_CELL = re.compile(_PAIR+_RANGE+r'[)\]]')
+_P = re.compile(r'(?i:p)\s*(?P<p_value>(?:<=?|>=?|=|≤|≥)\s*(?:0?\.\d{1,10}|[01]))(?![\w%]|\.\d|[\s×]*[×^])')
+_START = re.compile(r'^(?:\d+(?:\.\d+)*\.?\s+)?(?:results|findings|main results|results and outcomes)(?:\s*[:.]|$)', re.I)
+_STOP = re.compile(r'^(?:\d+(?:\.\d+)*\.?\s+)?(?:discussion|conclusions?|limitations|results and discussion|references|bibliography|introduction|background|methods|materials and methods|patients and methods|acknowledg\w*|supplement\w*|abstract)\b', re.I)
+_CITED = re.compile(r'\bet al\b|\b(?:prior|previous|other|published|earlier|another|individual|included)\s+(?:stud|trial|report)|\breported by\b|\b(?:refs?|references)\.?\s*\d|\[\d+(?:[,\s–-]+\d+)*\]', re.I)
+_OUTCOME = re.compile(r'\b(?:(?:overall|cancer[- ]specific|disease[- ]specific|(?:radiographic )?progression[- ]free|recurrence[- ]free|biochemical recurrence[- ]free|metastasis[- ]free|disease[- ]free|event[- ]free)\s+survival|(?:all[- ]cause|cancer[- ]specific|disease[- ]specific|prostate cancer[- ]specific)\s+mortality|biochemical recurrence|biochemical failure|progression|recurrence|mortality|death|OS|PFS|RFS|BCR|DFS|MFS)\b',re.I)
+_MEASURE = {'hazard ratio':'HR','odds ratio':'OR','risk ratio':'RR','relative risk':'RR'}
+
+
+def _p_value(tail):
+    match = re.match(r'[\s,;)\]]+', tail)
+    if match:
+        p = _P.match(tail, match.end())
+        if p and re.fullmatch(r'[\s.)\];,]*',tail[p.end():]):
+            return re.sub(r'\s','',p['p_value'])
+    return None
+
+
+def result_candidates(blocks, reasons):
+    """Yield compact ratio records with an original locator; never scan discussion or references."""
+    active = False
+    header = None
+    for loc, block in blocks.items():
+        line = block.strip()
+        if _STOP.match(line) or re.match(r'(?i)^results and discussion\b',line):
+            active, header = False, None
+        if _START.match(line):
+            active, header = True, None
+        if not active:
+            continue
+        fields = [s.strip() for s in line.strip('|').split('|' if '|' in line else '\t')]
+        if len(fields) in (2,3) and fields[0].lower() in ('outcome','endpoint','outcomes','endpoints'):
+            head = _HEADER.fullmatch(fields[1])
+            header = (loc,line,head,len(fields)) if head and len(line)<=500 and (
+                len(fields)==2 or fields[2].lower() in ('p','p value','p-value')) else None
+            continue
+        if header and len(fields)==header[3]:
+            ref,title,head,_ = header
+            cell = _CELL.fullmatch(fields[1])
+            if cell and 2<=len(fields[0])<=120 and not _CITED.search(line) and 12<=len(line)<=500:
+                pv = None
+                if len(fields)==3:
+                    p = _P.fullmatch('P'+fields[2])
+                    if p:
+                        pv = re.sub(r'\s','',p['p_value'])
+                    elif re.fullmatch(r'(?:0?\.\d{1,10}|[01])',fields[2]):
+                        pv = '='+fields[2]
+                yield head.groupdict() | cell.groupdict(), fields[0], pv, [(ref,title),(loc,line)]
+            continue
+        header = None
+        if loc.startswith(('figure-','table-')) or not re.search(r'(?i:CI\b|confidence interval)',line):
+            continue
+        for s in re.split(r'(?<=[.!?])\s+(?=[A-Z])',line):
+            matches = list(_EFFECT.finditer(s))
+            if not matches:
+                continue
+            if len(matches)!=1 or len(s)>500 or _CITED.search(s) or len(re.findall(r'(?<!\w)'+_RATIO+r'\b',s))>1:
+                reasons['pass:ambiguous_or_cited'] += 1
+                continue
+            m = matches[0]
+            targets = list(_OUTCOME.finditer(s))
+            if len(targets)!=1 or (len(targets[0][0])<=3 and not targets[0][0].isupper()):
+                reasons['pass:unclear_endpoint'] += 1
+                continue
+            yield m.groupdict(), targets[0][0], _p_value(s[m.end():]), [(loc,s)]
+
+
+def supplemental_results(blocks, reasons):
+    for m, outcome, pv, quotes in result_candidates(blocks, reasons):
+        r = {'measure':_MEASURE.get(m['label'].lower(),m['label']), 'estimate':m['estimate'],
+             'ci_low':m['low'], 'ci_high':m['high'], 'ci_level':m['level'],
+             'outcome':outcome, 'comparison':None, 'population':None, 'timepoint':None,
+             'adjustment':(m['adjustment'] or 'not_reported').strip().lower(), 'unit':None,
+             'evidence':[{'location':loc,'quote':text} for loc,text in quotes]}
+        try:
+            validate({'facts':[], 'results':[r]}, blocks)
+        except (ValueError,InvalidOperation) as error:
+            reasons['pass:'+str(error)] += 1
+            continue
+        r['origin'] = 'results_table' if len(quotes)>1 else 'results_passage'
+        if pv:
+            r['p_value'] = pv
+        yield r
+
+
+def compact(item):
+    from knowledge import digest
+    clean = {k:v for k,v in item.items() if k != 'evidence'}
+    clean['locations'] = sorted({e['location'] for e in item['evidence']})
+    clean['id'] = digest(clean)[:24]
+    return clean
+
+
+def supplement(payload, additions):
+    """Add source-checked estimates without displacing existing records or duplicating the abstract."""
+    out = list(payload['results'])
+    def signature(r):
+        return (r['measure'], *(Decimal(r[k]) if r[k] is not None else None
+                               for k in ('estimate','ci_low','ci_high','ci_level')))
+    seen = {signature(r) for r in out}
+    for item in additions:
+        r = compact(item)
+        key = signature(r)
+        if key not in seen:
+            out.append(r)
+            seen.add(key)
+    extra = len(out)-len(payload['results'])
+    if extra and len(payload['results'])<80:
+        payload['coverage']['results_total'] += extra
+        payload['results'] = out[:80]
+        payload['coverage']['results_published'] = len(payload['results'])
+    return payload
 
 
 def date_record(node, kind):
@@ -202,6 +341,20 @@ def pubmed_metadata(article, pmid):
     return result
 
 
+def valid_references(refs):
+    """Keep a usable PMID even if its paired DOI cannot pass the network contract."""
+    valid = []
+    for ref in refs:
+        pmid, doi = ref.get('pmid'), ref.get('doi')
+        if not re.fullmatch(r'[0-9]{1,12}',pmid or ''):
+            pmid = None
+        if not re.fullmatch(r'10\.[0-9]{4,9}/\S+',doi or '') or len(doi)>300:
+            doi = None
+        if pmid or doi:
+            valid.append({**ref,'pmid':pmid,'doi':doi})
+    return valid
+
+
 def bibliography(paper, directory, *, fetch=True):
     """Cache NLM metadata separately. This endpoint receives only a public PMID."""
     from knowledge_terms import metadata_bytes
@@ -215,7 +368,7 @@ def bibliography(paper, directory, *, fetch=True):
         saved = json.loads(target.read_text(encoding='utf-8'))
         age = datetime.now(timezone.utc) - datetime.fromisoformat(saved['fetched_at'])
         if saved['pmid'] == pmid and age.days < 30:
-            return saved
+            return {**saved,'references':valid_references(saved['references'])}
     except (OSError, ValueError, KeyError):
         pass
     if fetch:
@@ -233,7 +386,7 @@ def bibliography(paper, directory, *, fetch=True):
                 raise ValueError('Bibliographic title changed')
             target.parent.mkdir(parents=True,exist_ok=True)
             _checkpoint(target,value)
-            return value
+            return {**value,'references':valid_references(value['references'])}
         except (OSError, ValueError, ET.ParseError) as failure:
             print(json.dumps({'event':'bibliography_unavailable','pmid':pmid,'reason':type(failure).__name__}),flush=True)
     return {**{k:paper.get(k) for k in ('pmid','title','doi','journal','volume','issue','pages')}, 'authors':paper.get('authors') or [],
@@ -244,16 +397,14 @@ def bibliography(paper, directory, *, fetch=True):
 
 
 def publication(row, fragments, bib, document):
-    from knowledge import digest, now, canonical
+    from knowledge import now, canonical
     from local_summary import MODEL
     facts, results = {}, {}
     for fragment in fragments:
         science = fragment.get('science', {'facts':[], 'results':[]})
         for key, destination in [('facts',facts), ('results',results)]:
             for item in science[key]:
-                clean = {k:v for k,v in item.items() if k != 'evidence'}
-                clean['locations'] = sorted({e['location'] for e in item['evidence']})
-                clean['id'] = digest(clean)[:24]
+                clean = compact(item)
                 destination[clean['id']] = clean
     # Exact source-backed registry strings are candidate links, never proof of study independence.
     body = document['content_text']
@@ -281,7 +432,7 @@ def publication(row, fragments, bib, document):
             for mesh in bib['mesh']:
                 if canonical(mesh['label']) in [canonical(x) for x in [c['label'],*c['aliases']]]:
                     terms.append({'concept_id':concept_id(c['kind'],c['label']),'system':'MeSH','id':mesh['id'],'label':mesh['label']})
-    return {'version':RECIPE,'pmid':row['pmid'],'title':json.loads(row['paper'])['title'],
+    payload = {'version':RECIPE,'pmid':row['pmid'],'title':json.loads(row['paper'])['title'],
         'content_hash':row['content_hash'],'bibliography':bib,
         'facts':list(facts.values())[:160],'results':list(results.values())[:80],
         'terminology':list({(t['concept_id'],t['id']):t for t in terms}.values())[:256],
@@ -289,3 +440,8 @@ def publication(row, fragments, bib, document):
         'provenance':{'model':MODEL,'recipe':RECIPE,'extracted_at':now(),'validation':'source_checked','review_status':'unreviewed',
                       'chunks':len(fragments),'rejected_candidates':sum(f.get('science_rejected',0) for f in fragments)},
         'coverage':{'facts_total':len(facts),'results_total':len(results),'facts_published':min(160,len(facts)),'results_published':min(80,len(results))}}
+    from evidence import source_blocks
+    blocks = {b['id']:b['text'] for b in source_blocks(body)}
+    reasons = Counter()
+    extra = list(supplemental_results(blocks, reasons))
+    return supplement(payload, extra)
