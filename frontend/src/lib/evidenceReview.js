@@ -174,3 +174,33 @@ export function outcomeProfiles(review) {
       a.outcome.localeCompare(b.outcome),
   );
 }
+
+// Reading lists only. Never infer effect direction from non-equivalent contrasts.
+export function reviewLeads(review) {
+  return outcomeProfiles(review)
+    .filter(
+      (p) => (ratios.has(p.measure) || differences.has(p.measure)) && p.papers.size >= 2 && p.matched === 0,
+    )
+    .map((p) => {
+      const coverage = [
+        ["comparison", "Comparison"],
+        ["population", "Population"],
+        ["timepoint", "Timing"],
+        ["adjustment", "Adjustment"],
+      ].map(([k, label]) => {
+        const count = new Set(p.rows.filter((r) => known(r[k])).map((r) => r.pmid)).size;
+        return { label, count };
+      });
+      const examples = new Map();
+      const score = (r) => context.filter((k) => known(r[k])).length + Number(hasInterval(r));
+      for (const r of p.rows) {
+        const previous = examples.get(r.pmid);
+        if (!previous || score(previous) < score(r)) examples.set(r.pmid, r);
+      }
+      return {
+        ...p,
+        coverage,
+        examples: [...examples.values()].sort((a, b) => score(b) - score(a) || b.year - a.year).slice(0, 4),
+      };
+    });
+}

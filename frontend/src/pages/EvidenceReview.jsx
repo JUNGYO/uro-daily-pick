@@ -1,3 +1,4 @@
+import { reviewLeads } from "../lib/evidenceReview";
 import { useMemo, useState } from "react";
 import { Scale, ArrowRight, Search } from "lucide-react";
 import { outcomeProfiles, gapTopics, levels, reviewSelection } from "../lib/evidenceReview";
@@ -15,6 +16,8 @@ function Conflicts({ review, inspect }) {
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(4);
   const { comparisons, counts, issues, allResults } = review;
+  const leads = useMemo(() => reviewLeads(review), [review]);
+  const [showAll, more] = useState(false);
   const hard = comparisons.filter((c) => c.level === 2).length;
   const mixed = comparisons.filter((c) => c.level === 1).length;
   const show = (examples) =>
@@ -107,6 +110,57 @@ function Conflicts({ review, inspect }) {
               </div>
             </div>
           ))}
+        </div>
+      )}
+      {leads.length > 0 && (
+        <div className="er-leads">
+          <h3>Check the source reports · {fmt(leads.length)} topics</h3>
+          <p>
+            These papers share an outcome label and measure. Read the original comparisons before interpreting
+            differences. Bars show the share of papers with each detail extracted.
+          </p>
+          <div className="er-lead-heading">
+            <span>Outcome · measure</span>
+            <span>Comparison</span>
+            <span>Population</span>
+            <span>Timing</span>
+            <span>Adjustment</span>
+            <span>Open reports</span>
+          </div>
+          {leads.slice(0, showAll ? leads.length : 4).map((g) => (
+            <button key={g.key} className="er-lead" onClick={() => show(g.examples)}>
+              <span>
+                <strong>
+                  {g.outcome} · {g.measure}
+                </strong>
+                <small>{fmt(g.papers.size)} papers</small>
+              </span>
+              {g.coverage.map((c) => (
+                <span
+                  key={c.label}
+                  aria-label={c.label + " recorded in " + c.count + " of " + g.papers.size + " papers"}
+                >
+                  <small>{c.label}</small>
+                  <i>
+                    <i style={{ width: pct(c.count, g.papers.size) }} />
+                  </i>
+                  {c.count} / {g.papers.size}
+                </span>
+              ))}
+              <span>
+                Inspect {g.examples.length}
+                <ArrowRight size={14} />
+              </span>
+            </button>
+          ))}
+          {leads.length > 4 && (
+            <button className="tm-link" onClick={() => more(!showAll)}>
+              {showAll ? "Show fewer" : "All " + leads.length + " topics"}
+            </button>
+          )}
+          <p>
+            Opens up to four reports with the most context. These groups are excluded from conflict counts.
+          </p>
         </div>
       )}
       {allResults.length > 0 && (
