@@ -98,6 +98,45 @@ export function provenance(p, atlas, focus, peer, members) {
   return text ? (ai ? "Both indexes" : "MeSH") : ai ? "AI" : "Combined";
 }
 
+// Without a term or community, membership describes document coverage.
+// For a pair, each index must independently supply BOTH terms to count as both.
+export function sourceGroups(papers, atlas, focus, peer, members) {
+  const groups = { MeSH: [], "Both indexes": [], AI: [], Combined: [] };
+  for (const p of papers) groups[provenance(p, atlas, focus, peer, members)].push(p);
+  return groups;
+}
+
+// Compare disjoint sets within the same year and design filters. For a pair,
+// subtract the pair from the first topic to avoid a change of reference cohort.
+export function distinctiveTopics(scope, peer, clinical, page = 0, size = 7) {
+  const selected = scope.matched.length;
+  const rest = (peer ? scope.rows.length : scope.population) - selected;
+  const topics = [];
+  if (selected && rest) {
+    for (const t of scope.ranked) {
+      const n = scope.selected[t.i];
+      if (t.id === peer?.id || n < 3 || (clinical && !isTopic(t))) continue;
+      const other = (peer ? t.n : t.total) - n;
+      const delta = 100 * (n / selected - other / rest);
+      if (delta >= 0.01) topics.push({ t, n, other, delta });
+    }
+    topics.sort((a, b) => b.delta - a.delta || b.n - a.n || a.t.name.localeCompare(b.t.name));
+  }
+  const pages = Math.ceil(topics.length / size);
+  const current = Math.max(0, Math.min(page, pages - 1));
+  return {
+    rows: topics.slice(current * size, (current + 1) * size),
+    current,
+    pages,
+    total: topics.length,
+    comparison: {
+      n: [rest, selected],
+      earlier: peer ? "First term without second" : "Other papers",
+      later: "Selection",
+    },
+  };
+}
+
 export function inScope({ year, design }, { from, to, type }) {
   return year >= from && year <= to && (!type || design === type);
 }
@@ -105,12 +144,14 @@ export function analyze(atlas, filters, focus, peer, members) {
   const counts = new Uint32Array(atlas.vocabulary.length);
   const paired = new Uint32Array(counts.length);
   const selected = peer ? new Uint32Array(counts.length) : paired;
+  let population = 0;
   const years = new Map(),
     designs = new Map(),
     rows = [],
     matched = [];
   for (const p of atlas.papers) {
     if (!inScope(p, filters)) continue;
+    population++;
     const inside = focus
       ? p.ids.includes(focus.i)
       : !members || p.ids.some((i) => members.has(atlas.vocabulary[i].id));
@@ -137,6 +178,7 @@ export function analyze(atlas, filters, focus, peer, members) {
     .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
   return {
     ranked,
+    population,
     selected,
     counts,
     rows,

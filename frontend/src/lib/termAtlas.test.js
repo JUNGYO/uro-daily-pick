@@ -1,5 +1,13 @@
 import { expect, it } from "vitest";
-import { makeAtlas, analyze, searchTerms, provenance, risingTerms } from "./termAtlas";
+import {
+  makeAtlas,
+  analyze,
+  searchTerms,
+  provenance,
+  sourceGroups,
+  distinctiveTopics,
+  risingTerms,
+} from "./termAtlas";
 const atlas = makeAtlas({
   terms: [
     ["Prostate Cancer", "M0017834", "C"],
@@ -65,6 +73,18 @@ it("joins before projection by stable identifiers and preserves exact hit proven
   expect(scope.matched.map((p) => provenance(p, data, x, y))).toEqual(["Combined", "Both indexes", "AI"]);
   expect(scope.detailed.map((p) => p.pmid)).toEqual(["1", "3"]);
   expect(scope.results.map((p) => p.pmid)).toEqual(["1"]);
+  const contributions = sourceGroups(scope.matched, data, x, y);
+  expect(Object.entries(contributions).map(([k, docs]) => [k, docs.map((p) => p.pmid)])).toEqual([
+    ["MeSH", []],
+    ["Both indexes", ["2"]],
+    ["AI", ["3"]],
+    ["Combined", ["1"]],
+  ]);
+  expect(sourceGroups(data.papers, data)["Both indexes"]).toHaveLength(2);
+  expect(sourceGroups(data.papers, data).MeSH.map((p) => p.pmid)).toEqual(["4"]);
+  const community = new Set(["M0017834"]);
+  const hits = analyze(data, f, null, null, community);
+  expect(sourceGroups(hits.matched, data, null, null, community).MeSH.map((p) => p.pmid)).toEqual(["1"]);
   expect(scope.designs).toEqual([
     ["rct", 2],
     ["review", 1],
@@ -185,4 +205,31 @@ it("reconciles review metadata before counting and filtering, retaining explicit
   expect(analyze(data, { ...f, type: "rct" }).matched.map((p) => p.pmid)).toEqual(["2", "4"]);
   expect(analyze(data, { ...f, type: "review" }).results.map((p) => p.pmid)).toEqual(["1"]);
   expect(analyze(data, { ...f, type: "meta_analysis" }).matched.map((p) => p.pmid)).toEqual(["3"]);
+});
+
+it("compares disjoint reference sets and keeps the first term as the base for a pair", () => {
+  const data = makeAtlas({
+    terms: [
+      ["First", "x", "C"],
+      ["Second", "y", "C"],
+      ["Feature", "z", "C"],
+      ["Rare", "r", "C"],
+    ],
+    docs: [[0, 1, 2, 3], [0, 1, 2], [0, 1, 2], [0, 1, 3], [0, 2], [0], [2], [], []].map((ids, i) => [
+      String(i),
+      i === 8 ? 2020 : 2025,
+      "rct",
+      ids,
+    ]),
+  });
+  const [x, y, z] = data.vocabulary;
+  const filters = { ...f, from: 2025 };
+  const single = distinctiveTopics(analyze(data, filters, x), null, true);
+  expect(single.comparison.n).toEqual([2, 6]);
+  expect(single.rows.find((r) => r.t.i === z.i)).toMatchObject({ n: 4, other: 1 });
+  const pair = distinctiveTopics(analyze(data, filters, x, y), y, true);
+  expect(pair.comparison.n).toEqual([2, 4]);
+  expect(pair.rows).toHaveLength(1);
+  expect(pair.rows[0]).toMatchObject({ n: 3, other: 1, delta: 25 });
+  expect(distinctiveTopics(analyze(data, { ...filters, type: "review" }, x), null, true).rows).toEqual([]);
 });
