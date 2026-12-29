@@ -127,3 +127,25 @@ test("a topic can be compared with the rest of the filtered collection",async({p
  await page.locator(".tm-shortcuts").getByRole("button",{name:"Network"}).click();
  await expect(page.getByRole("heading",{name:"MeSH + AI network"})).toBeVisible();
 });
+
+test("evidence review separates incomplete context, publication types and indexing gaps",async({page})=>{
+ await page.goto("/uro-daily-pick/insights?term=M0017834");
+ const panel=page.getByRole("region",{name:"Evidence review"});
+ await expect(panel).toContainText("No comparable study groups");
+ await expect(panel.locator(".er-metric").first()).toContainText("Incomplete context1");
+ await panel.locator("summary").click();
+ await panel.getByLabel("Find an estimate").fill("recurrence");
+ await panel.locator(".er-item").first().click();
+ await expect(page.getByRole("region",{name:"Compare results"})).toContainText("0.70");
+ await panel.getByRole("button",{name:"Evidence level"}).click();
+ await expect(panel.getByLabel("Outcome and measure")).toContainText("recurrence · HR (1)");
+ await expect(panel.locator(".er-profile")).toContainText("Consistency is unknown");
+ await panel.getByRole("button",{name:/Randomized trial/}).click();
+ await expect(page.locator(".tm-paper")).toHaveCount(1);
+ await expect(page.locator(".tm-paper")).toContainText("12345670");
+ await panel.getByRole("button",{name:"Research gaps"}).click();
+ await panel.getByRole("button",{name:"AI coverage"}).click();
+ await panel.locator(".er-gap > button").first().click();
+ await expect(page.locator(".tm-paper")).toHaveCount(1);
+ await expect(page.locator(".tm-paper")).toContainText("12345677");
+});

@@ -53,7 +53,7 @@ export function directionNote(results) {
     ? "Intervals fall on opposite sides of 1. Check reference groups and populations before interpreting this difference."
     : "Estimates point in different directions. At least one interval includes 1. This alone does not show conflicting evidence.";
 }
-export function Comparison({ ids, toggle, clear, first, chooseFirst }) {
+export function Comparison({ ids, toggle, clear, first, chooseFirst, initialOutcomes }) {
   return (
     <section className="tl-compare" aria-label="Compare results">
       <div className="tm-heading">
@@ -80,12 +80,19 @@ export function Comparison({ ids, toggle, clear, first, chooseFirst }) {
         Select up to four papers across pages. Results may concern different outcomes. Check the study context
         before interpreting differences.
       </p>
-      {ids.length > 0 && <Records key={ids.join("-")} ids={ids} toggle={toggle} />}
+      {ids.length > 0 && (
+        <Records
+          key={JSON.stringify([ids, initialOutcomes])}
+          ids={ids}
+          toggle={toggle}
+          initialOutcomes={initialOutcomes}
+        />
+      )}
     </section>
   );
 }
-function Records({ ids, toggle }) {
-  const [choices, setChoices] = useState({});
+function Records({ ids, toggle, initialOutcomes }) {
+  const [choices, setChoices] = useState(initialOutcomes || {});
   const records = useRefreshingResource(
     async () =>
       Promise.all(
@@ -103,8 +110,8 @@ function Records({ ids, toggle }) {
     300000,
   );
   if (!records.data) return <p role="status">Loading study results…</p>;
-  const results = records.data.map(
-    (d, i) => d?.science.results.find((r) => r.id === choices[ids[i]]) || d?.science.results[0],
+  const results = records.data.map((d, i) =>
+    choices[ids[i]] ? d?.science.results.find((r) => r.id === choices[ids[i]]) : d?.science.results[0],
   );
   const axis = ratioAxis(results);
   return (
@@ -121,7 +128,7 @@ function Records({ ids, toggle }) {
                   <X size={15} />
                 </button>
               </header>
-              {!d ? (
+              {!d || !result ? (
                 <p>
                   Result unavailable.{" "}
                   <button className="tm-link" onClick={records.reload}>
